@@ -26,14 +26,38 @@ test('profiles: the main profile is the root folder; new ones get their own fold
 test('adoptLegacyData copies old data once and leaves the original in place', () => {
   const legacy = tmpDir(), dest = path.join(tmpDir(), 'Instazap');
   assert.equal(adoptLegacyData(dest, legacy), false, 'nothing to adopt');
-  fs.writeFileSync(path.join(legacy, 'instazap.db'), 'db'); fs.writeFileSync(path.join(legacy, 'secrets.json'), 's'); fs.writeFileSync(path.join(legacy, 'startup.log'), 'x');
+  const seed = new DatabaseSync(path.join(legacy, 'instazap.db'));
+  seed.exec('CREATE TABLE assets(path TEXT, thumb TEXT); CREATE TABLE media_links(path TEXT)');
+  seed.prepare('INSERT INTO assets VALUES(?,?)').run(path.join(legacy, 'library', 'a.mp4'), path.join(legacy, 'thumbs', 'a.jpg'));
+  seed.prepare('INSERT INTO media_links VALUES(?)').run(path.join(legacy, 'converted', 'c.mp4')); seed.close();
+  fs.writeFileSync(path.join(legacy, 'secrets.json'), 's'); fs.writeFileSync(path.join(legacy, 'startup.log'), 'x');
   assert.equal(adoptLegacyData(dest, legacy), true);
   assert.equal(fs.readFileSync(path.join(dest, 'secrets.json'), 'utf8'), 's');
   assert.ok(!fs.existsSync(path.join(dest, 'startup.log')));
   assert.ok(fs.existsSync(path.join(legacy, 'instazap.db')));
+  const moved = new DatabaseSync(path.join(dest, 'instazap.db'));
+  assert.deepEqual({ ...moved.prepare('SELECT path, thumb FROM assets').get() }, { path: path.join(dest, 'library', 'a.mp4'), thumb: path.join(dest, 'thumbs', 'a.jpg') });
+  assert.equal(moved.prepare('SELECT path FROM media_links').get().path, path.join(dest, 'converted', 'c.mp4')); moved.close();
   fs.writeFileSync(path.join(dest, 'instazap.db'), 'newer');
   assert.equal(adoptLegacyData(dest, legacy), false, 'never overwrites existing data');
   assert.equal(fs.readFileSync(path.join(dest, 'instazap.db'), 'utf8'), 'newer');
+});
+
+test('1.0 data keeps working after it is copied and the old program folder is deleted', async () => {
+  const old = await makeApp({ dataDir: path.join(tmpDir(), 'data') }); old.connect();
+  const vid = await rawUpload(old, makeFixtures().good); const cov = await rawUpload(old, makeFixtures().cover, 'image');
+  const p = old.app.publisher.createDraft({ asset_id: vid.body.id, cover_asset_id: cov.body.id, caption: 'survives', kind: 'trial' });
+  const legacy = old.dataDir; await old.close();
+  const dest = path.join(tmpDir(), 'Instazap');
+  assert.equal(adoptLegacyData(dest, legacy), true);
+  fs.rmSync(path.dirname(legacy), { recursive: true, force: true }); // the old release folder is gone
+  const t = await makeApp({ dataDir: dest }); // secrets and launch key came across too
+  const post = (await t.api('GET', `/api/posts/${p.id}`)).body.post;
+  assert.equal(post.caption, 'survives'); assert.equal(post.asset.id, vid.body.id); assert.equal(post.thumbAssetId, cov.body.id);
+  assert.equal((await fetch(`${t.base}/api/assets/${cov.body.id}/thumb`, { headers: { cookie: (await fetch(`${t.base}/?k=${t.app.launchKey}`)).headers.get('set-cookie').split(';')[0] } })).status, 200);
+  assert.equal((await t.api('GET', `/api/assets/${vid.body.id}/video`, null, { range: 'bytes=0-9' })).status, 206);
+  assert.equal(t.app.secrets.get('publish_token'), old.meta.state.token);
+  await t.close();
 });
 
 test('upgrading: an older database is backed up, migrated in place and keeps its rows; a newer one is refused', () => {

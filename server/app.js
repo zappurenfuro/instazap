@@ -75,7 +75,7 @@ export function createApp({
     if (!meta) throw new UserError('Connect an Instagram account first.');
     if (state.syncing) return null;
     state.syncing = true;
-    try { const r = await syncMedia({ db, meta, now, full }); settings.set('ig_synced_at', now()); return r; }
+    try { const r = await syncMedia({ db, meta, now, full }); settings.set('ig_synced_at', now()); if (full && r.complete) settings.set('ig_full_at', now()); return r; }
     finally { state.syncing = false; }
   };
 
@@ -128,7 +128,8 @@ export function createApp({
   const tick = () => {
     state.lastTick = now();
     try { publisher.tick(); db.prepare('DELETE FROM media_links WHERE revoked=1 OR expires_at<?').run(now()); } catch (e) { log('error', 'tick failed', e); }
-    if (getMeta() && now() - (settings.get('ig_synced_at') || 0) > SYNC_EVERY_MS) syncInstagram().catch((e) => { settings.set('ig_synced_at', now()); log('error', 'instagram sync failed', e); });
+    // The first sync, and one a day after that, walk the whole account: Instagram's picture links expire, so older posts need refreshing too.
+    if (getMeta() && now() - (settings.get('ig_synced_at') || 0) > SYNC_EVERY_MS) syncInstagram({ full: now() - (settings.get('ig_full_at') || 0) > 24 * 3600e3 }).catch((e) => { settings.set('ig_synced_at', now()); log('error', 'instagram sync failed', e); });
   };
 
   return {

@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 /** Default data folder: %LOCALAPPDATA%\Instazap on Windows, ~/.local/share/instazap elsewhere. */
 export function defaultDataDir(env = process.env) {
@@ -21,6 +22,15 @@ export function adoptLegacyData(rootDir, legacyDir) {
   fs.mkdirSync(rootDir, { recursive: true });
   // The live log files are not data and may be locked by a still-running old instance.
   fs.cpSync(legacyDir, rootDir, { recursive: true, filter: (src) => !/startup(\.err)?\.log$/.test(src) });
+  // The database stores absolute file paths; they must follow the files or the library breaks once the old folder is deleted.
+  const db = new DatabaseSync(path.join(rootDir, 'instazap.db'));
+  try {
+    const moved = (p) => { if (!p) return p; const rel = path.relative(legacyDir, p); return rel.startsWith('..') || path.isAbsolute(rel) ? p : path.join(rootDir, rel); };
+    for (const [table, col] of [['assets', 'path'], ['assets', 'thumb'], ['media_links', 'path']]) {
+      const upd = db.prepare(`UPDATE ${table} SET ${col}=? WHERE rowid=?`);
+      for (const r of db.prepare(`SELECT rowid id, ${col} v FROM ${table} WHERE ${col} IS NOT NULL`).all()) if (moved(r.v) !== r.v) upd.run(moved(r.v), r.id);
+    }
+  } finally { db.close(); }
   return true;
 }
 

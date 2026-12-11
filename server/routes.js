@@ -175,7 +175,7 @@ export function registerRoutes(r, ctx) {
   });
   r.post('/api/connection/disconnect', () => {
     secrets.delete('publish_token');
-    for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info', 'ig_synced_at']) settings.reset(k);
+    for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info', 'ig_synced_at', 'ig_full_at']) settings.reset(k);
     db.exec('DELETE FROM ig_media'); // they belong to the account that was just disconnected
     return connection();
   });
@@ -209,7 +209,7 @@ export function registerRoutes(r, ctx) {
   });
 
   // ---------- settings ----------
-  const publicSettings = () => { const s = settings.all(); for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info', 'autoreply_ig_user_id', 'autoreply_api_version', 'api_host', 'live_confirmed_at', 'ig_synced_at']) delete s[k]; return s; };
+  const publicSettings = () => { const s = settings.all(); for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info', 'autoreply_ig_user_id', 'autoreply_api_version', 'api_host', 'live_confirmed_at', 'ig_synced_at', 'ig_full_at']) delete s[k]; return s; };
   r.get('/api/settings', () => ({ settings: publicSettings(), liveConfirmedAt: settings.get('live_confirmed_at') }));
   r.put('/api/settings', async ({ req }) => {
     const body = await readJson(req);

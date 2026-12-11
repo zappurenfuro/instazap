@@ -97,6 +97,7 @@ export const DEFAULTS = {
   autostart_tunnel: false,
   live_confirmed_at: 0,
   ig_synced_at: 0, // last time the account's existing posts were pulled in
+  ig_full_at: 0, // last complete walk of the account (refreshes the expiring thumbnail links)
   token_info: null, // non-secret facts from the last token check
   trial_verify: null, // result of the last 'Verify with Meta' run
   autoreply_enabled: false,
