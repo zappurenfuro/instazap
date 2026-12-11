@@ -116,6 +116,7 @@ export function createMeta(cfg, { fetchImpl = fetch, baseUrl, onCall, timeoutMs 
     cfg,
     call,
     account: (accountId = id()) => call('GET', accountId, { query: { fields: 'id,username,name,profile_picture_url' } }),
+    followers: () => call('GET', id(), { query: { fields: 'followers_count' } }),
     me: () => call('GET', 'me', { query: { fields: 'id,name' } }),
     debugToken: () => call('GET', 'debug_token', { query: { input_token: cfg.token } }),
     pageAccounts: () => call('GET', 'me/accounts', { query: { fields: 'id,name,instagram_business_account{id,username,profile_picture_url}', limit: 50 } }),
