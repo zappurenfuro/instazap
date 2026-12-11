@@ -42,13 +42,36 @@ CREATE TABLE IF NOT EXISTS reply_log(
 CREATE TABLE IF NOT EXISTS insights(
   media_id TEXT NOT NULL, metric TEXT NOT NULL, value REAL, error TEXT, fetched_at INTEGER NOT NULL,
   PRIMARY KEY(media_id, metric));
+-- Everything already on the Instagram account, including posts made outside this app.
+CREATE TABLE IF NOT EXISTS ig_media(
+  id TEXT PRIMARY KEY, caption TEXT NOT NULL DEFAULT '', media_type TEXT, product_type TEXT, permalink TEXT,
+  thumb_url TEXT, posted_at INTEGER, synced_at INTEGER NOT NULL);
 `;
 
+// Bump when the schema changes in a way CREATE IF NOT EXISTS cannot express (ALTER TABLE, data fixes) and add the step to MIGRATIONS.
+// 1 = first release, 2 = ig_media.
+export const SCHEMA_VERSION = 2;
+const MIGRATIONS = {}; // version -> (db) => void, applied in order for databases created by an older release
+
+/** Opens (and upgrades) a data file. An older database is backed up first and then migrated in place, so a new release keeps all data. */
 export function openDb(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;');
+  const found = db.prepare('PRAGMA user_version').get().user_version;
+  if (found > SCHEMA_VERSION) {
+    db.close();
+    throw new Error(`This data was created by a newer Instazap (database version ${found}, this app understands ${SCHEMA_VERSION}). Install the newer release or point INSTAZAP_DATA at another folder.`);
+  }
+  const existing = db.prepare("SELECT 1 FROM sqlite_master WHERE name='posts'").get();
+  if (existing && found < SCHEMA_VERSION && file !== ':memory:') {
+    const dir = path.join(path.dirname(file), 'backups');
+    fs.mkdirSync(dir, { recursive: true });
+    db.exec(`VACUUM INTO '${path.join(dir, `instazap-before-v${SCHEMA_VERSION}-${Date.now()}.db`).replace(/'/g, "''")}'`);
+  }
   db.exec(SCHEMA);
+  for (let v = found + 1; v <= SCHEMA_VERSION; v++) MIGRATIONS[v]?.(db);
+  if (found < SCHEMA_VERSION) db.exec(`PRAGMA user_version=${SCHEMA_VERSION}`);
   return db;
 }
 
@@ -73,6 +96,7 @@ export const DEFAULTS = {
   public_base_url: '', // manual provider
   autostart_tunnel: false,
   live_confirmed_at: 0,
+  ig_synced_at: 0, // last time the account's existing posts were pulled in
   token_info: null, // non-secret facts from the last token check
   trial_verify: null, // result of the last 'Verify with Meta' run
   autoreply_enabled: false,

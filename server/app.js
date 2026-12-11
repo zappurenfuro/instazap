@@ -13,7 +13,9 @@ import { createPublicServer } from './public.js';
 import { createPublisher, ConfirmationRequired, UserError } from './publisher.js';
 import { log, redact } from './redact.js';
 import { registerRoutes } from './routes.js';
+import { createProfiles } from './profiles.js';
 import { createSecretStore } from './secrets.js';
+import { syncMedia } from './igsync.js';
 import { createTunnel } from './tunnel.js';
 import * as media from './media.js';
 
@@ -21,16 +23,18 @@ const WEB_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 const HOST_RE = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 
 export function createApp({
-  dataDir, adminPort = 4787, publicPort = 4788, mockMetaUrl = null, secretsBackend, fetchImpl = fetch,
-  tunnelOpts = {}, now = Date.now, tickMs = 5000, pollMs, webRoot = WEB_ROOT,
+  dataDir, rootDir = dataDir, adminPort = 4787, publicPort = 4788, mockMetaUrl = null, secretsBackend, fetchImpl = fetch,
+  tunnelOpts = {}, now = Date.now, tickMs = 5000, pollMs, webRoot = WEB_ROOT, onSwitchProfile = null,
 } = {}) {
+  // dataDir is this account's folder; rootDir holds what is shared by all accounts (launch key, profile list).
+  const profiles = createProfiles(rootDir);
   const dirs = { library: path.join(dataDir, 'library'), converted: path.join(dataDir, 'converted'), covers: path.join(dataDir, 'covers'), thumbs: path.join(dataDir, 'thumbs') };
   const db = openDb(path.join(dataDir, 'instazap.db'));
   const settings = createSettings(db);
   const secrets = createSecretStore(dataDir, secretsBackend ? { backend: secretsBackend } : undefined);
   const assets = createAssets({ db, dirs });
   // Only someone who can read the data folder (the launcher, this user) can open a session: the page URL carries ?k=<launchKey>.
-  const keyFile = path.join(dataDir, 'launch.key');
+  const keyFile = path.join(rootDir, 'launch.key');
   fs.mkdirSync(dataDir, { recursive: true });
   if (!fs.existsSync(keyFile)) fs.writeFileSync(keyFile, crypto.randomBytes(24).toString('base64url'), { mode: 0o600 });
   const launchKey = fs.readFileSync(keyFile, 'utf8').trim();
@@ -45,10 +49,15 @@ export function createApp({
     if (!token || !igUserId) return null;
     return createMeta({ token, igUserId, version: settings.get('api_version'), host: settings.get('api_host') }, metaOpts(onCall));
   };
+  /** Auto-reply uses its own token when one is saved; otherwise the account connected in Settings. */
   const getReplyMeta = () => {
-    const token = secrets.get('reply_token');
-    if (!token) throw new UserError('Auto-reply token is not configured.');
-    return createMeta({ token, igUserId: settings.get('autoreply_ig_user_id'), version: settings.get('autoreply_api_version'), host: detectAuthHost(token) }, metaOpts());
+    const own = secrets.get('reply_token');
+    const token = own || secrets.get('publish_token');
+    if (!token) throw new UserError('Connect an Instagram account in Settings first.');
+    const igUserId = settings.get('autoreply_ig_user_id') || settings.get('ig_user_id');
+    return createMeta(own
+      ? { token, igUserId, version: settings.get('autoreply_api_version'), host: detectAuthHost(token) }
+      : { token, igUserId, version: settings.get('api_version'), host: settings.get('api_host') }, metaOpts());
   };
 
   const tunnel = createTunnel({ settings, publicPort, fetchImpl, allowHttp: !!mockMetaUrl, ...tunnelOpts });
@@ -59,13 +68,22 @@ export function createApp({
   });
 
   const jobs = new Map();
-  const state = { lastTick: 0 };
+  const state = { lastTick: 0, syncing: false };
+  /** Pull the account's existing posts so they show up here too. Never throws; the result is recorded for the UI. */
+  const syncInstagram = async ({ full = false } = {}) => {
+    const meta = getMeta();
+    if (!meta) throw new UserError('Connect an Instagram account first.');
+    if (state.syncing) return null;
+    state.syncing = true;
+    try { const r = await syncMedia({ db, meta, now, full }); settings.set('ig_synced_at', now()); return r; }
+    finally { state.syncing = false; }
+  };
 
   const publicServer = createPublicServer({ db, webhook: () => autoreply.webhook(), now });
 
   // ---------- admin server ----------
   const router = createRouter();
-  const ctx = { db, settings, secrets, assets, dirs, tunnel, publisher, autoreply, getMeta, getReplyMeta, media, jobs, state, now, publicPort, adminPort, mockMetaUrl, fetchImpl, metaOpts, startedAt };
+  const ctx = { db, settings, profiles, onSwitchProfile, syncInstagram, secrets, assets, dirs, tunnel, publisher, autoreply, getMeta, getReplyMeta, media, jobs, state, now, publicPort, adminPort, mockMetaUrl, fetchImpl, metaOpts, startedAt };
   registerRoutes(router, ctx);
 
   const adminServer = http.createServer(async (req, res) => {
@@ -106,10 +124,15 @@ export function createApp({
   });
 
   let timer = null;
-  const tick = () => { state.lastTick = now(); try { publisher.tick(); db.prepare('DELETE FROM media_links WHERE revoked=1 OR expires_at<?').run(now()); } catch (e) { log('error', 'tick failed', e); } };
+  const SYNC_EVERY_MS = 6 * 3600e3;
+  const tick = () => {
+    state.lastTick = now();
+    try { publisher.tick(); db.prepare('DELETE FROM media_links WHERE revoked=1 OR expires_at<?').run(now()); } catch (e) { log('error', 'tick failed', e); }
+    if (getMeta() && now() - (settings.get('ig_synced_at') || 0) > SYNC_EVERY_MS) syncInstagram().catch((e) => { settings.set('ig_synced_at', now()); log('error', 'instagram sync failed', e); });
+  };
 
   return {
-    ctx, db, settings, secrets, publisher, tunnel, autoreply, adminServer, publicServer, sessionToken, launchKey, tick,
+    ctx, db, settings, secrets, profiles, publisher, tunnel, autoreply, adminServer, publicServer, sessionToken, launchKey, tick,
     async start({ host = '127.0.0.1' } = {}) {
       await new Promise((resolve, reject) => { adminServer.once('error', reject); adminServer.listen(adminPort, host, resolve); });
       await new Promise((resolve, reject) => { publicServer.once('error', reject); publicServer.listen(publicPort, '127.0.0.1', resolve); });

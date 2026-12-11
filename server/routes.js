@@ -11,6 +11,7 @@ import { sendFile } from './public.js';
 import { log, redact } from './redact.js';
 import { distribute, fromLocalInput, isValidTimezone, toLocalInput } from './tz.js';
 import { TRIAL_NOTICE } from './autoreply.js';
+import { typeLabel } from './igsync.js';
 
 const PUBLISH_PERMS = [['instagram_basic', 'instagram_business_basic'], ['instagram_content_publish', 'instagram_business_content_publish']];
 const OPTIONAL_PERMS = [
@@ -56,12 +57,14 @@ export function registerRoutes(r, ctx) {
   function postView(p, detail = false) {
     const a = p.asset_id ? assets.get(p.asset_id) : null;
     const camp = db.prepare('SELECT id FROM campaigns WHERE post_id=?').get(p.id);
+    // The cover chosen for Instagram is also the picture shown everywhere in the app.
+    const cover = p.cover_asset_id ? assets.get(p.cover_asset_id) : null;
     const v = {
       id: p.id, status: p.status, kind: p.kind, caption: p.caption, graduation: p.graduation, shareToFeed: !!p.share_to_feed,
       scheduledAt: p.scheduled_at, scheduledLocal: p.scheduled_at ? toLocalInput(p.scheduled_at, tz()) : null,
       publishedAt: p.published_at, mediaId: p.media_id, permalink: p.permalink, containerId: p.container_id,
       step: p.step, progress: p.progress, error: parse(p.error), verifyOnly: !!p.verify_only,
-      asset: assetView(a), coverAssetId: p.cover_asset_id, batchId: p.batch_id, campaignId: camp?.id || null,
+      asset: assetView(a), coverAssetId: p.cover_asset_id, thumbAssetId: cover?.thumb ? cover.id : a?.thumb ? a.id : null, batchId: p.batch_id, campaignId: camp?.id || null,
       requestedTrial: p.kind === 'trial',
       // Meta documents no field that reveals trial status, so this can never be "confirmed".
       verifiedTrial: p.kind === 'trial' ? 'unverifiable' : null,
@@ -74,6 +77,13 @@ export function registerRoutes(r, ctx) {
     }
     return v;
   }
+  /** A post that exists on Instagram but was not made here. Read-only. */
+  const igView = (r) => ({
+    id: `ig:${r.id}`, source: 'instagram', status: 'published', kind: 'instagram', typeLabel: typeLabel(r), caption: r.caption, mediaId: r.id,
+    permalink: r.permalink, publishedAt: r.posted_at, createdAt: r.posted_at, thumbUrl: /^https:\/\//.test(r.thumb_url || '') ? r.thumb_url : null,
+    requestedTrial: false, asset: null, thumbAssetId: null, error: null,
+  });
+  const NOT_OURS = 'id NOT IN (SELECT media_id FROM posts WHERE media_id IS NOT NULL)';
   const must = (id) => { const p = publisher.get(id); if (!p) throw new HttpError(404, 'Post not found'); return p; };
 
   // ---------- connection ----------
@@ -159,11 +169,14 @@ export function registerRoutes(r, ctx) {
     settings.set('ig_username', res.selected.username || '');
     settings.set('ig_picture', res.selected.picture || '');
     settings.set('token_info', res.info ? { ...res.info, targetIds: undefined } : null);
+    ctx.profiles.rename(ctx.profiles.activeId(), `@${res.selected.username || res.selected.id}`);
+    ctx.syncInstagram({ full: true }).catch((e) => log('error', 'instagram sync failed', e)); // bring in the posts that already exist
     return { ...connection(), test: res };
   });
   r.post('/api/connection/disconnect', () => {
     secrets.delete('publish_token');
-    for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info']) settings.reset(k);
+    for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info', 'ig_synced_at']) settings.reset(k);
+    db.exec('DELETE FROM ig_media'); // they belong to the account that was just disconnected
     return connection();
   });
 
@@ -188,7 +201,7 @@ export function registerRoutes(r, ctx) {
     const active = db.prepare("SELECT * FROM posts WHERE status IN ('validating','converting','preparing_upload','uploading','processing','ready_to_publish','publishing') ORDER BY updated_at DESC").all().map((p) => postView(p));
     const recent = db.prepare("SELECT * FROM posts WHERE status IN ('published','failed') ORDER BY updated_at DESC LIMIT 5").all().map((p) => postView(p));
     return {
-      connection: connection(), counts, next, active, recent, quota: await quota(false), timezone: tz(),
+      connection: connection(), imported: db.prepare('SELECT COUNT(*) c FROM ig_media').get().c, dataDir: ctx.profiles.rootDir, counts, next, active, recent, quota: await quota(false), timezone: tz(),
       liveConfirmed: !!settings.get('live_confirmed_at'), trialVerify: settings.get('trial_verify'),
       tunnel: { ...tunnel.state, lines: undefined }, tools: toolInfo(), schedulerLastTick: ctx.state.lastTick,
       autoreplyEnabled: autoreply.enabled(), startedAt: ctx.startedAt, theme: settings.get('theme'),
@@ -196,7 +209,7 @@ export function registerRoutes(r, ctx) {
   });
 
   // ---------- settings ----------
-  const publicSettings = () => { const s = settings.all(); for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info', 'autoreply_ig_user_id', 'autoreply_api_version', 'api_host', 'live_confirmed_at']) delete s[k]; return s; };
+  const publicSettings = () => { const s = settings.all(); for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info', 'autoreply_ig_user_id', 'autoreply_api_version', 'api_host', 'live_confirmed_at', 'ig_synced_at']) delete s[k]; return s; };
   r.get('/api/settings', () => ({ settings: publicSettings(), liveConfirmedAt: settings.get('live_confirmed_at') }));
   r.put('/api/settings', async ({ req }) => {
     const body = await readJson(req);
@@ -292,7 +305,7 @@ export function registerRoutes(r, ctx) {
 
   // ---------- posts ----------
   const FILTERS = {
-    all: '1=1', trial: "kind='trial'", reel: "kind='reel'", scheduled: "status='scheduled'", published: "status='published'", failed: "status='failed'", draft: "status='draft'",
+    all: '1=1', instagram: '0', trial: "kind='trial'", reel: "kind='reel'", scheduled: "status='scheduled'", published: "status='published'", failed: "status='failed'", draft: "status='draft'",
     active: "status NOT IN ('draft','published','failed','canceled','scheduled')",
     work: "status NOT IN ('published','canceled','scheduled')",
   };
@@ -302,7 +315,18 @@ export function registerRoutes(r, ctx) {
     if (!f) throw new HttpError(400, 'Unknown filter');
     const q = url.searchParams.get('q');
     const rows = db.prepare(`SELECT * FROM posts WHERE ${f} ${q ? 'AND caption LIKE ?' : ''} ORDER BY COALESCE(published_at, scheduled_at, created_at) DESC LIMIT 1000`).all(...(q ? [`%${q}%`] : []));
-    return { posts: rows.map((p) => postView(p)), timezone: tz() };
+    const posts = rows.map((p) => postView(p));
+    if (['all', 'published', 'instagram'].includes(fk)) {
+      const imported = db.prepare(`SELECT * FROM ig_media WHERE ${NOT_OURS} ${q ? 'AND caption LIKE ?' : ''} ORDER BY posted_at DESC LIMIT 1000`).all(...(q ? [`%${q}%`] : [])).map(igView);
+      posts.push(...imported);
+      posts.sort((a, b) => (b.publishedAt || b.scheduledAt || b.createdAt || 0) - (a.publishedAt || a.scheduledAt || a.createdAt || 0));
+    }
+    if (fk === 'instagram') return { posts: posts.filter((p) => p.source === 'instagram'), timezone: tz(), syncedAt: settings.get('ig_synced_at') };
+    return { posts: posts.slice(0, 1000), timezone: tz(), syncedAt: settings.get('ig_synced_at') };
+  });
+  r.post('/api/instagram/sync', async () => {
+    const res = await ctx.syncInstagram({ full: true });
+    return { ...(res || { count: 0, complete: false, busy: true }), syncedAt: settings.get('ig_synced_at'), total: db.prepare('SELECT COUNT(*) c FROM ig_media').get().c };
   });
   r.post('/api/posts', async ({ req }) => ({ post: postView(publisher.createDraft(await readJson(req))) }));
   r.get('/api/posts/:id', ({ params }) => ({ post: postView(must(params.id), true) }));
@@ -347,11 +371,19 @@ export function registerRoutes(r, ctx) {
   });
 
   // ---------- analytics ----------
+  /** Reels on the account: published from here, plus the ones that already existed. Newest first. */
+  const reelRows = (limit) => [
+    ...db.prepare("SELECT * FROM posts WHERE status='published' AND media_id IS NOT NULL ORDER BY published_at DESC LIMIT ?").all(limit).map((p) => postView(p)),
+    ...db.prepare(`SELECT * FROM ig_media WHERE product_type='REELS' AND ${NOT_OURS} ORDER BY posted_at DESC LIMIT ?`).all(limit).map(igView),
+  ].sort((a, b) => (b.publishedAt || 0) - (a.publishedAt || 0)).slice(0, limit);
   r.get('/api/analytics', () => {
-    const rows = db.prepare("SELECT * FROM posts WHERE status='published' AND media_id IS NOT NULL ORDER BY published_at DESC LIMIT 50").all();
+    const reels = reelRows(50).map((p) => {
+      const insights = readInsights(db, p.mediaId);
+      return { ...p, insights, fetchedAt: Math.max(0, ...Object.values(insights).map((i) => i.at || 0)) || null };
+    });
     return {
       metrics: METRICS.map(([key, label]) => ({ key, label })),
-      reels: rows.map((p) => ({ ...postView(p), insights: readInsights(db, p.media_id) })),
+      reels, lastRefreshAt: db.prepare('SELECT MAX(fetched_at) m FROM insights').get().m || null,
       help: PERMISSION_HELP, timezone: tz(),
       trialNote: "Meta's insights documentation does not mention Trial Reels. Whatever Meta returns for a Trial Reel is shown as-is; metrics Meta refuses are shown as unavailable, never as zero.",
     };
@@ -360,7 +392,7 @@ export function registerRoutes(r, ctx) {
     const { postId } = await readJson(req);
     const meta = getMeta();
     if (!meta) throw new UserError('Connect an Instagram account first.');
-    const rows = postId ? [must(postId)] : db.prepare("SELECT * FROM posts WHERE status='published' AND media_id IS NOT NULL ORDER BY published_at DESC LIMIT 25").all();
+    const rows = postId ? [must(postId)] : reelRows(25).map((p) => ({ media_id: p.mediaId }));
     let denied = false;
     for (const p of rows) if (p.media_id) denied = (await refreshInsights({ db, meta, mediaId: p.media_id, now })) || denied;
     return { refreshed: rows.length, permissionDenied: denied, help: denied ? PERMISSION_HELP : null };
@@ -368,8 +400,9 @@ export function registerRoutes(r, ctx) {
 
   // ---------- auto-reply (optional module) ----------
   const replyView = () => ({
-    enabled: autoreply.enabled(), ready: autoreply.ready(), hasToken: !!secrets.get('reply_token'), hasAppSecret: !!secrets.get('app_secret'),
-    igUserId: settings.get('autoreply_ig_user_id'), version: settings.get('autoreply_api_version'), maxPerHour: settings.get('autoreply_max_per_hour'),
+    enabled: autoreply.enabled(), ready: autoreply.ready(), hasToken: !!(secrets.get('reply_token') || secrets.get('publish_token')), hasOwnToken: !!secrets.get('reply_token'), hasAppSecret: !!secrets.get('app_secret'),
+    usingConnected: !secrets.get('reply_token') && !!secrets.get('publish_token'), connected: { username: settings.get('ig_username'), igUserId: settings.get('ig_user_id') },
+    igUserId: settings.get('autoreply_ig_user_id') || settings.get('ig_user_id'), version: settings.get('autoreply_api_version'), maxPerHour: settings.get('autoreply_max_per_hour'),
     verifyToken: autoreply.verifyToken(), webhookUrl: tunnel.state.url ? `${tunnel.state.url}/webhook` : null, tunnelProvider: settings.get('tunnel_provider'),
     trialNotice: TRIAL_NOTICE,
   });
@@ -378,7 +411,8 @@ export function registerRoutes(r, ctx) {
     const b = await readJson(req);
     if ('enabled' in b) settings.set('autoreply_enabled', !!b.enabled);
     if ('maxPerHour' in b) { if (!SETTING_RULES.autoreply_max_per_hour(b.maxPerHour)) throw new UserError('Max per hour must be 1-500'); settings.set('autoreply_max_per_hour', b.maxPerHour); }
-    if (b.igUserId != null) settings.set('autoreply_ig_user_id', String(b.igUserId).trim());
+    if (b.igUserId != null) { const id = String(b.igUserId).trim(); settings.set('autoreply_ig_user_id', id === settings.get('ig_user_id') ? '' : id); } // blank = follow the connected account
+    if (b.useConnected) { secrets.delete('reply_token'); settings.reset('autoreply_ig_user_id'); settings.reset('autoreply_api_version'); }
     if (b.version) { if (!SETTING_RULES.api_version(b.version)) throw new UserError('Use a version like v27.0'); settings.set('autoreply_api_version', b.version); }
     if (b.replyToken) secrets.set('reply_token', b.replyToken.trim());
     if (b.appSecret) secrets.set('app_secret', b.appSecret.trim());
@@ -386,7 +420,7 @@ export function registerRoutes(r, ctx) {
     return replyView();
   });
   r.post('/api/autoreply/test', async () => {
-    try { const a = await ctx.getReplyMeta().account(settings.get('autoreply_ig_user_id')); return { ok: true, username: a.username }; }
+    try { const a = await ctx.getReplyMeta().account(settings.get('autoreply_ig_user_id') || settings.get('ig_user_id')); return { ok: true, username: a.username }; }
     catch (e) { return { ok: false, error: e instanceof MetaError ? explain(e) : redact(e.message) }; }
   });
   const postFor = (c) => (c.postId ? publisher.get(c.postId) : null);
@@ -406,6 +440,38 @@ export function registerRoutes(r, ctx) {
   r.get('/api/posts/:id/campaign', ({ params }) => {
     const row = db.prepare('SELECT id FROM campaigns WHERE post_id=?').get(params.id);
     return { campaign: row ? autoreply.list().find((c) => c.id === row.id) : null };
+  });
+
+  // ---------- account profiles ----------
+  // Each profile is a separate data folder; switching restarts the app on that folder (see server/index.js).
+  const profileList = () => {
+    const cur = ctx.profiles.activeId(), user = settings.get('ig_username');
+    // Profiles made before names were tracked (or renamed on Instagram) catch up here.
+    if (user && ctx.profiles.list().profiles.find((p) => p.id === cur)?.name !== `@${user}`) ctx.profiles.rename(cur, `@${user}`);
+    return { ...ctx.profiles.list(), current: cur };
+  };
+  const assertIdle = () => {
+    if (db.prepare("SELECT 1 FROM posts WHERE status IN ('validating','converting','preparing_upload','uploading','processing','ready_to_publish','publishing') LIMIT 1").get()) throw new UserError('A Reel is being published right now. Switch accounts when it has finished.');
+  };
+  const switchTo = (id) => {
+    ctx.profiles.setActive(id);
+    setTimeout(() => ctx.onSwitchProfile?.(id), 150); // after this response has been sent
+  };
+  r.get('/api/profiles', () => profileList());
+  r.post('/api/profiles', async ({ req }) => {
+    const b = await readJson(req);
+    assertIdle();
+    const id = ctx.profiles.add(b.name);
+    switchTo(id);
+    return { id, restarting: true };
+  });
+  r.post('/api/profiles/switch', async ({ req }) => {
+    const { id } = await readJson(req);
+    if (!ctx.profiles.list().profiles.some((p) => p.id === id)) throw new UserError('Unknown account.');
+    if (id === ctx.profiles.activeId()) return { id, restarting: false };
+    assertIdle();
+    switchTo(id);
+    return { id, restarting: true };
   });
 
   // helpers for the UI

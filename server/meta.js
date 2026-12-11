@@ -129,6 +129,7 @@ export function createMeta(cfg, { fetchImpl = fetch, baseUrl, onCall, timeoutMs 
     publish: (creationId) => call('POST', `${id()}/media_publish`, { query: { creation_id: creationId } }),
     mediaInfo: (mid) => call('GET', mid, { query: { fields: 'id,permalink,media_product_type,media_type,timestamp,caption,is_shared_to_feed,thumbnail_url' } }),
     recentMedia: (limit = 15) => call('GET', `${id()}/media`, { query: { fields: 'id,caption,timestamp,permalink,media_product_type', limit } }),
+    media: ({ limit = 50, after } = {}) => call('GET', `${id()}/media`, { query: { fields: 'id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp', limit, after } }),
     insight: (mid, metric) => call('GET', `${mid}/insights`, { query: { metric } }),
     replyToComment: (commentId, message) => call('POST', `${commentId}/replies`, { body: { message } }),
     privateReply: (commentId, text) => call('POST', `${id()}/messages`, { body: { recipient: { comment_id: commentId }, message: { text } } }),

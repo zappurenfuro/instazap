@@ -1,6 +1,7 @@
 // OPTIONAL comment auto-reply + auto-DM module. Off by default. While it is off, /webhook returns 404 on the
 // public server and no Meta subscription is touched, so another host can keep receiving your webhooks.
-// It uses its own credentials (reply token, app secret, verify token) and never the publishing token.
+// It uses the account connected in Settings by default; a separate reply token can be saved to keep it independent.
+// The app secret and verify token are its own.
 import crypto from 'node:crypto';
 import { MetaError, explain, withRetry } from './meta.js';
 import { log, redact } from './redact.js';
@@ -38,7 +39,8 @@ export function createAutoReply({ db, settings, secrets, getReplyMeta, now = Dat
     return secrets.get('verify_token');
   };
   const enabled = () => !!settings.get('autoreply_enabled');
-  const ready = () => enabled() && !!secrets.get('reply_token') && !!secrets.get('app_secret') && !!settings.get('autoreply_ig_user_id');
+  const accountId = () => settings.get('autoreply_ig_user_id') || settings.get('ig_user_id');
+  const ready = () => enabled() && !!(secrets.get('reply_token') || secrets.get('publish_token')) && !!secrets.get('app_secret') && !!accountId();
 
   // ----- campaigns -----
   const list = () => db.prepare('SELECT * FROM campaigns ORDER BY created_at DESC').all().map(rowToCampaign);
@@ -90,7 +92,7 @@ export function createAutoReply({ db, settings, secrets, getReplyMeta, now = Dat
 
   async function processPayload(body) {
     if (body?.object !== 'instagram') return;
-    const own = settings.get('autoreply_ig_user_id');
+    const own = accountId();
     for (const entry of body.entry || []) for (const ch of entry.changes || []) {
       if (own && entry.id && String(entry.id) !== String(own)) continue; // another account subscribed to the same app
       if (ch.field === 'comments') await handleComment(ch.value || {}).catch((e) => log('error', 'comment handling failed', e));
@@ -102,7 +104,7 @@ export function createAutoReply({ db, settings, secrets, getReplyMeta, now = Dat
     const commentId = v.id || v.comment_id;
     const mediaId = v.media?.id;
     if (!/^[\w-]{1,64}$/.test(String(commentId)) || (mediaId && !/^[\w-]{1,64}$/.test(String(mediaId))) || v.parent_id) return; // only top-level comments: replying to replies would loop
-    if (v.from?.id && v.from.id === settings.get('autoreply_ig_user_id')) return; // never answer ourselves
+    if (v.from?.id && v.from.id === accountId()) return; // never answer ourselves
     const campaign = list().find((c) => c.enabled && c.mediaId === mediaId && matchKeyword(v.text, c.keywords, c.match))
       || list().find((c) => c.enabled && !c.postId && !c.mediaId && matchKeyword(v.text, c.keywords, c.match));
     if (!campaign) return;

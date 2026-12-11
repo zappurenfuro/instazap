@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { openDb, SCHEMA_VERSION } from '../server/db.js';
+import { adoptLegacyData, createProfiles } from '../server/profiles.js';
+import { makeApp, makeFixtures, rawUpload, tmpDir } from './helpers.js';
+
+test('profiles: the main profile is the root folder; new ones get their own folder and can be switched', () => {
+  const root = tmpDir();
+  const p = createProfiles(root);
+  assert.equal(p.activeId(), 'default');
+  assert.equal(p.dirOf('default'), root);
+  const id = p.add('Second');
+  assert.equal(p.dirOf(id), path.join(root, 'profiles', id));
+  p.setActive(id); p.rename(id, '@second');
+  const again = createProfiles(root).list(); // persisted
+  assert.equal(again.active, id);
+  assert.deepEqual(again.profiles.map((x) => x.name), ['Main account', '@second']);
+  assert.throws(() => p.setActive('../evil'), /Unknown profile/);
+  fs.writeFileSync(path.join(root, 'profiles.json'), '{broken');
+  assert.equal(createProfiles(root).activeId(), 'default', 'a damaged list falls back to the main profile');
+});
+
+test('adoptLegacyData copies old data once and leaves the original in place', () => {
+  const legacy = tmpDir(), dest = path.join(tmpDir(), 'Instazap');
+  assert.equal(adoptLegacyData(dest, legacy), false, 'nothing to adopt');
+  fs.writeFileSync(path.join(legacy, 'instazap.db'), 'db'); fs.writeFileSync(path.join(legacy, 'secrets.json'), 's'); fs.writeFileSync(path.join(legacy, 'startup.log'), 'x');
+  assert.equal(adoptLegacyData(dest, legacy), true);
+  assert.equal(fs.readFileSync(path.join(dest, 'secrets.json'), 'utf8'), 's');
+  assert.ok(!fs.existsSync(path.join(dest, 'startup.log')));
+  assert.ok(fs.existsSync(path.join(legacy, 'instazap.db')));
+  fs.writeFileSync(path.join(dest, 'instazap.db'), 'newer');
+  assert.equal(adoptLegacyData(dest, legacy), false, 'never overwrites existing data');
+  assert.equal(fs.readFileSync(path.join(dest, 'instazap.db'), 'utf8'), 'newer');
+});
+
+test('upgrading: an older database is backed up, migrated in place and keeps its rows; a newer one is refused', () => {
+  const dir = tmpDir(), file = path.join(dir, 'instazap.db');
+  const old = new DatabaseSync(file);
+  old.exec("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE posts(id TEXT PRIMARY KEY, status TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'trial', caption TEXT NOT NULL DEFAULT '', graduation TEXT NOT NULL DEFAULT 'MANUAL', share_to_feed INTEGER NOT NULL DEFAULT 0, verify_only INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, asset_id TEXT, cover_asset_id TEXT, prepared_asset_id TEXT, scheduled_at INTEGER, batch_id TEXT, container_id TEXT, media_id TEXT, permalink TEXT, published_at INTEGER, publish_started_at INTEGER, step TEXT, progress REAL, error TEXT, api_snapshot TEXT, api_log TEXT, next_check_at INTEGER);");
+  old.prepare("INSERT INTO posts(id,status,caption,created_at,updated_at) VALUES('p1','draft','keep me',1,1)").run();
+  old.close();
+  const db = openDb(file);
+  assert.equal(db.prepare('SELECT caption FROM posts WHERE id=?').get('p1').caption, 'keep me');
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
+  assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE name='ig_media'").get(), 'new tables are added');
+  const backups = fs.readdirSync(path.join(dir, 'backups'));
+  assert.equal(backups.length, 1);
+  assert.equal(new DatabaseSync(path.join(dir, 'backups', backups[0])).prepare('SELECT caption FROM posts').get().caption, 'keep me');
+  db.close();
+  openDb(file).close();
+  assert.equal(fs.readdirSync(path.join(dir, 'backups')).length, 1, 'no backup when nothing changes');
+  const future = new DatabaseSync(file); future.exec(`PRAGMA user_version=${SCHEMA_VERSION + 1}`); future.close();
+  assert.throws(() => openDb(file), /newer Instazap/);
+});
+
+test('existing Instagram posts are imported, de-duplicated against app posts, and feed history, analytics and auto-reply', async () => {
+  const t = await makeApp(); t.connect();
+  t.meta.state.media.push(
+    { id: 'old1', caption: 'made on my phone', timestamp: '2025-06-01T10:00:00+0000', permalink: 'https://www.instagram.com/reel/old1/', thumbnail_url: 'https://scontent.cdninstagram.com/a.jpg' },
+    { id: 'old2', caption: 'a photo', timestamp: '2025-05-01T10:00:00+0000', permalink: 'https://www.instagram.com/p/old2/', media_type: 'IMAGE', product: 'FEED', thumbnail_url: 'http://insecure.example/x.jpg' },
+  );
+  const sync = await t.api('POST', '/api/instagram/sync');
+  assert.equal(sync.status, 200); assert.equal(sync.body.total, 2);
+  const all = (await t.api('GET', '/api/posts?filter=all')).body.posts;
+  assert.deepEqual(all.map((p) => p.id), ['ig:old1', 'ig:old2']);
+  assert.equal(all[0].source, 'instagram'); assert.equal(all[0].typeLabel, 'Reel'); assert.equal(all[1].typeLabel, 'Photo');
+  assert.equal(all[0].thumbUrl, 'https://scontent.cdninstagram.com/a.jpg'); assert.equal(all[1].thumbUrl, null, 'only https thumbnails are passed on');
+  assert.equal((await t.api('GET', '/api/posts?filter=instagram&q=phone')).body.posts.length, 1);
+  assert.equal((await t.api('GET', '/api/posts?filter=failed')).body.posts.length, 0, 'imported posts are not failures');
+  // an app post whose media id already came in through the import is shown once, as the app post
+  const up = await rawUpload(t, makeFixtures().good);
+  const mine = t.app.publisher.createDraft({ asset_id: up.body.id, caption: 'mine', kind: 'reel' });
+  t.app.db.prepare("UPDATE posts SET status='published', media_id='old1', published_at=? WHERE id=?").run(Date.now(), mine.id);
+  const merged = (await t.api('GET', '/api/posts?filter=all')).body.posts;
+  assert.equal(merged.filter((p) => p.mediaId === 'old1').length, 1);
+  assert.equal(merged.find((p) => p.mediaId === 'old1').source, undefined);
+  // analytics covers imported Reels (not photos) and says when it last refreshed
+  t.meta.state.media.push({ id: 'm_new', caption: 'x', timestamp: new Date().toISOString(), permalink: 'https://www.instagram.com/reel/m_new/' });
+  await t.api('POST', '/api/instagram/sync');
+  let an = (await t.api('GET', '/api/analytics')).body;
+  assert.equal(an.lastRefreshAt, null);
+  assert.deepEqual(an.reels.map((r) => r.mediaId).sort(), ['m_new', 'old1']);
+  await t.api('POST', '/api/analytics/refresh', {});
+  an = (await t.api('GET', '/api/analytics')).body;
+  assert.ok(an.lastRefreshAt > 0); assert.ok(an.reels.every((r) => r.fetchedAt === an.lastRefreshAt || r.fetchedAt > 0));
+  // a campaign can target an imported post by media id
+  const c = await t.api('POST', '/api/autoreply/campaigns', { name: 'old', keywords: ['hi'], replies: ['yo'], mediaId: 'old2' });
+  assert.equal(c.body.campaign.mediaId, 'old2');
+  // disconnecting forgets the imported posts of that account
+  await t.api('POST', '/api/connection/disconnect');
+  assert.equal((await t.api('GET', '/api/posts?filter=instagram')).body.posts.length, 0);
+  await t.close();
+});
+
+test('auto-reply uses the connected account by default and a separate token only when one is saved', async () => {
+  const t = await makeApp(); t.connect();
+  let v = (await t.api('PUT', '/api/autoreply', { enabled: true, appSecret: 'secret' })).body;
+  assert.equal(v.usingConnected, true); assert.equal(v.hasOwnToken, false); assert.equal(v.igUserId, t.meta.state.igId); assert.equal(v.ready, true);
+  const ok = (await t.api('POST', '/api/autoreply/test')).body;
+  assert.equal(ok.ok, true); assert.equal(ok.username, t.meta.state.username);
+  v = (await t.api('PUT', '/api/autoreply', { replyToken: 'EAAseparatereplytokenxxxxxxxxxxxx' })).body;
+  assert.equal(v.usingConnected, false); assert.equal(v.hasOwnToken, true);
+  assert.equal((await t.api('POST', '/api/autoreply/test')).body.ok, false, 'the separate token is the one used');
+  v = (await t.api('PUT', '/api/autoreply', { useConnected: true })).body;
+  assert.equal(v.usingConnected, true);
+  assert.equal((await t.api('POST', '/api/autoreply/test')).body.ok, true);
+  await t.close();
+});
+
+test('a custom cover is the picture shown for the post everywhere in the app', async () => {
+  const t = await makeApp(); t.connect();
+  const vid = await rawUpload(t, makeFixtures().good);
+  const cov = await rawUpload(t, makeFixtures().cover, 'image');
+  const p = t.app.publisher.createDraft({ asset_id: vid.body.id, caption: 'c', kind: 'reel' });
+  assert.equal((await t.api('GET', `/api/posts/${p.id}`)).body.post.thumbAssetId, vid.body.id, 'video frame until a cover is chosen');
+  await t.api('PATCH', `/api/posts/${p.id}`, { coverAssetId: cov.body.id });
+  assert.equal((await t.api('GET', `/api/posts/${p.id}`)).body.post.thumbAssetId, cov.body.id);
+  await t.close();
+});
+
+test('account profiles: add switches to a fresh account; switching is refused while a Reel is publishing', async () => {
+  const switched = [];
+  const t = await makeApp({ appOpts: { onSwitchProfile: (id) => switched.push(id) } });
+  assert.equal((await t.api('GET', '/api/profiles')).body.current, 'default');
+  const add = (await t.api('POST', '/api/profiles', { name: 'Second brand' })).body;
+  assert.equal(add.restarting, true);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(switched, [add.id]);
+  const list = (await t.api('GET', '/api/profiles')).body;
+  assert.equal(list.current, add.id); assert.equal(list.profiles.length, 2);
+  assert.equal((await t.api('POST', '/api/profiles/switch', { id: 'nope' })).status, 400);
+  t.app.db.prepare("INSERT INTO posts(id,status,created_at,updated_at) VALUES('busy','uploading',1,1)").run();
+  assert.equal((await t.api('POST', '/api/profiles/switch', { id: 'default' })).status, 400);
+  assert.equal((await t.api('GET', '/api/profiles')).body.current, add.id, 'still on the same account');
+  await t.close();
+});

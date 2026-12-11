@@ -33,7 +33,7 @@ export function createMockMeta({ token = 'EAAmocktokenmocktokenmocktoken', igId 
     if (a === 'debug_token') return ok(res, { data: { is_valid: true, type: 'SYSTEM_USER', expires_at: 0, data_access_expires_at: 0, scopes: s.scopes, granular_scopes: [{ scope: 'instagram_basic', target_ids: [s.igId] }] } });
     if (req.method === 'GET' && a === s.igId && !b) return ok(res, { id: s.igId, username: s.username, name: 'Mock', profile_picture_url: '' });
     if (a === s.igId && b === 'content_publishing_limit') return ok(res, { data: [{ quota_usage: s.media.length, config: { quota_total: s.quotaTotal, quota_duration: 86400 } }] });
-    if (a === s.igId && b === 'media' && req.method === 'GET') return ok(res, { data: [...s.media].reverse().map(({ id, caption, timestamp, permalink }) => ({ id, caption, timestamp, permalink, media_product_type: 'REELS' })) });
+    if (a === s.igId && b === 'media' && req.method === 'GET') return ok(res, { data: [...s.media].reverse().map(({ id, caption, timestamp, permalink, media_type = 'VIDEO', product = 'REELS', thumbnail_url }) => ({ id, caption, timestamp, permalink, media_type, media_product_type: product, thumbnail_url })) });
 
     if (a === s.igId && b === 'media' && req.method === 'POST') {
       if (body.media_type !== 'REELS' || !body.video_url) return err(res, 400, { message: 'Invalid parameter', type: 'OAuthException', code: 100, fbtrace_id: 'mock' });
