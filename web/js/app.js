@@ -1,9 +1,9 @@
-import { get, h, icon, modal, fail, loading } from './lib.js';
+import { confirmDialog, get, h, icon, menu, modal, fail, loading, post, sleep } from './lib.js';
 
 const PAGES = [
   ['overview', 'Overview', 'overview', 'o'], ['publisher', 'Publisher', 'upload', 'p'], ['planner', 'Planner', 'calendar', 'l'],
   ['drafts', 'Drafts', 'file', 'd'], ['history', 'Publishing History', 'history', 'h'], ['analytics', 'Analytics', 'chart', 'a'],
-  ['auto-reply', 'Auto-Reply', 'reply', 'r'], ['auto-dm', 'Auto-DM', 'send', 'm'], ['settings', 'Settings', 'settings', 's'],
+  ['auto-reply', 'Auto-Reply', 'reply', 'r'], ['auto-dm', 'Auto-DM', 'send', 'm'], ['settings', 'Settings', 'settings', 's'], ['help', 'Help', 'help', 'e'],
 ];
 const loaders = Object.fromEntries(PAGES.map(([id]) => [id, () => import(`./pages/${id}.js`)]));
 
@@ -55,9 +55,9 @@ function drawNav() {
   const conn = s?.connection;
   $('side').replaceChildren(
     h('div.brand', {}, icon('brand'), h('span', {}, 'Instazap')),
-    h('a.acct', { href: '#/settings', 'aria-label': 'Account', style: { textDecoration: 'none' } },
+    h('button.acct', { type: 'button', 'aria-label': 'Switch account', 'aria-haspopup': 'menu', onclick: openAccounts },
       conn?.picture ? h('img', { src: conn.picture, alt: '', referrerpolicy: 'no-referrer' }) : h('div.av'),
-      h('div.trunc', {}, h('b.trunc', {}, conn?.connected ? `@${conn.username}` : 'Not connected'), h('span.sm.muted', {}, conn?.connected ? `Graph ${conn.version}` : 'Open Settings to connect'))),
+      h('div.trunc.grow', {}, h('b.trunc', {}, conn?.connected ? `@${conn.username}` : 'Not connected'), h('span.sm.muted', {}, conn?.connected ? `Graph ${conn.version}` : 'Open Settings to connect')), icon('down')),
     h('nav.nav', { 'aria-label': 'Main' }, PAGES.map(([pid, label, ic]) => [
       pid === 'settings' ? h('div.gap') : null,
       h('a', { href: `#/${pid}`, 'aria-current': pid === id ? 'page' : null }, icon(ic), h('span.lbl', {}, label), counts[pid] ? h('span.count', {}, counts[pid]) : null),
@@ -65,8 +65,40 @@ function drawNav() {
     h('div.side-foot', {},
       h('div.row', {}, h('span.dot' + (s && Date.now() - s.schedulerLastTick < 60000 ? '.on' : '')), h('span.sm.t2', {}, 'Scheduler')),
       h('span.sm.muted', {}, 'Scheduled posts publish only while this app is running.'),
-      h('span.sm.muted', {}, h('kbd', {}, '?'), ' shortcuts')),
+      h('span.sm.muted.keys', {}, h('kbd', {}, '?'), ' shortcuts')),
   );
+}
+
+// ---------- accounts ----------
+async function openAccounts(e) {
+  const r = e.currentTarget.getBoundingClientRect();
+  let list;
+  try { list = await get('/api/profiles'); } catch (err) { fail(err); return; }
+  menu(r.left, r.bottom + 4, [
+    ...list.profiles.map((p) => ({ label: p.name, icon: p.id === list.current ? 'check' : 'blank', run: () => p.id !== list.current && switchAccount(p.id) })),
+    '-',
+    { label: 'Add another account', icon: 'plus', run: addAccount },
+  ]);
+}
+async function addAccount() {
+  const ok = await confirmDialog({ title: 'Add another account?', message: 'This starts a completely fresh setup with its own token, drafts, history and auto-reply. Your current account stays as it is and you can switch back from this menu. Scheduled posts only publish for the account that is active, so keep the one with a schedule open.', confirm: 'Add account' });
+  if (!ok) return;
+  try { const { id } = await post('/api/profiles', {}); await waitForSwitch(id, '#/settings'); } catch (err) { fail(err); }
+}
+async function switchAccount(id) {
+  try { await post('/api/profiles/switch', { id }); await waitForSwitch(id, '#/overview'); } catch (err) { fail(err); }
+}
+/** The server restarts on the other account's folder; wait for it, then reload so every page starts clean. */
+async function waitForSwitch(id, landing) {
+  const veil = h('div.scrim', {}, h('div.row', { style: { gap: '12px' } }, h('span.spin'), h('span', {}, 'Switching account')));
+  document.getElementById('layer').append(veil);
+  await sleep(600);
+  for (let i = 0; i < 60; i++) {
+    try { if ((await get('/api/profiles')).current === id) { location.hash = landing; location.reload(); return; } } catch { /* the server is restarting */ }
+    await sleep(500);
+  }
+  veil.remove();
+  fail(new Error('Switching took too long. Reload the page.'));
 }
 
 export async function refreshSummary() {
@@ -86,7 +118,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 function showHelp() {
-  const rows = [['g then o / p / l / d / h / a / r / m / s', 'Go to Overview, Publisher, Planner, Drafts, History, Analytics, Auto-Reply, Auto-DM, Settings'], ['n', 'New video (Publisher)'], ['Ctrl+S', 'Save draft (Publisher)'], ['Ctrl+Enter', 'Publish now (Publisher)'], ['Right-click', 'Context menu on posts'], ['Esc', 'Close dialog'], ['?', 'This help']];
+  const rows = [['g then o / p / l / d / h / a / r / m / s / e', 'Go to Overview, Publisher, Planner, Drafts, History, Analytics, Auto-Reply, Auto-DM, Settings, Help'], ['n', 'New video (Publisher)'], ['Ctrl+S', 'Save draft (Publisher)'], ['Ctrl+Enter', 'Publish now (Publisher)'], ['Right-click', 'Context menu on posts'], ['Esc', 'Close dialog'], ['?', 'This help']];
   modal({ title: 'Keyboard shortcuts', body: h('div.stack-sm', {}, rows.map(([k, d]) => h('div.row.sp', {}, h('span.t2', {}, d), h('kbd', {}, k)))), actions: [{ label: 'Close', cls: 'primary' }] });
 }
 

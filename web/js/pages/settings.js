@@ -50,7 +50,7 @@ export default async function settings(ctx) {
       h('button.btn.danger', { onclick: async () => { if (await confirmDialog({ title: 'Disconnect Instagram?', message: 'The stored token is deleted from this PC. Drafts and history stay. Scheduled posts will fail until you reconnect.', confirm: 'Disconnect', danger: true })) { await post('/api/connection/disconnect'); testResult = null; toast('Disconnected'); ctx.refreshSummary(); load(); } } }, 'Disconnect')),
     replacing ? form() : null, steps());
   const form = () => h('div.stack', {},
-    h('div.callout', {}, icon('info'), h('div', {}, 'Use a system-user or Instagram access token with ', h('span.mono', {}, 'instagram_basic'), ' and ', h('span.mono', {}, 'instagram_content_publish'), '. This token is separate from the one used by Auto-Reply.')),
+    h('div.callout', {}, icon('info'), h('div', {}, 'Use an Instagram or system-user access token with ', h('span.mono', {}, 'instagram_basic'), ' and ', h('span.mono', {}, 'instagram_content_publish'), '. Add ', h('span.mono', {}, 'instagram_manage_insights'), ' for Analytics, and ', h('span.mono', {}, 'instagram_manage_comments'), ' (plus ', h('span.mono', {}, 'instagram_manage_messages'), ' for DMs) if you will use Auto-Reply, which uses this account automatically. New to Meta apps? See ', h('a', { href: '#/help' }, 'Help'), '.')),
     field('Access token', h('div.with-btn', {}, tokenIn, eye)),
     h('div', { style: { display: 'grid', gridTemplateColumns: '120px 1fr', gap: '12px' } }, field('API version', verIn), field('API host', hostIn)),
     field('Instagram user ID', idIn, 'Leave empty to discover the accounts this token can reach.'),
@@ -74,7 +74,7 @@ export default async function settings(ctx) {
   function draw() {
     if (!conn) return;
     root.replaceChildren(h('div.seclist', {},
-      sec('Instagram connection', 'Publishing credentials. Independent from Auto-Reply.', conn.connected ? connectedCard() : form()),
+      sec('Instagram connection', 'Used for publishing, analytics and Auto-Reply. Auto-Reply can use its own token instead.', conn.connected ? connectedCard() : form()),
       sec('Publishing defaults', 'Applied to new drafts. You can change each Reel individually.',
         toggle('Trial Reel by default', 'Shown first to non-followers', cfg.default_trial, (v) => put({ default_trial: v })),
         field('Default graduation', segmented([['MANUAL', 'Manual', 'Stay a trial until you share it from the Instagram app'], ['SS_PERFORMANCE', 'Automatic', 'Meta shares it with everyone if it performs well']], cfg.default_graduation, (v) => put({ default_graduation: v }))),
@@ -89,7 +89,7 @@ export default async function settings(ctx) {
         h('div.row', {}, h('span.dot' + (tools.ffmpeg && tools.ffprobe ? '.on' : '.bad')), h('div.grow', {}, tools.ffmpeg && tools.ffprobe ? 'FFmpeg and FFprobe found' : 'FFmpeg is missing'), !tools.ffmpeg && tools.platform === 'win32' ? h('button.btn', { onclick: () => install('ffmpeg') }, 'Install with winget') : null),
         h('div#install-log'),
         toggle('Convert incompatible videos automatically', 'Compliant videos are never re-encoded', cfg.auto_convert, (v) => put({ auto_convert: v })),
-        h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' } },
+        h('div.grid3', {},
           field('Max width', select([[720, '720'], [1080, '1080'], [1440, '1440'], [1920, '1920']].map(([v, l]) => [String(v), l]), String(cfg.convert_max_width), (v) => put({ convert_max_width: +v }))),
           field('Quality', select([['high', 'High'], ['balanced', 'Balanced'], ['small', 'Small file']], cfg.convert_quality, (v) => put({ convert_quality: v }))),
           field('Encoder', select([['auto', 'Auto'], ['nvenc', 'NVIDIA NVENC'], ['cpu', 'CPU (x264)']], cfg.convert_hwaccel, (v) => put({ convert_hwaccel: v })), tools.nvenc ? 'NVENC available' : 'NVENC not available; CPU is used'))),

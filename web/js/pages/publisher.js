@@ -108,7 +108,7 @@ export default async function publisher(ctx) {
     const p = cur();
     const src = p?.asset ? `/api/assets/${p.asset.id}/video` : null;
     previewBox.replaceChildren(
-      h('div.phone', {}, src ? [h('video', { src, poster: p.asset.hasThumb ? `/api/assets/${p.asset.id}/thumb` : null, controls: true, loop: true, playsinline: true, preload: 'metadata', muted: true }), h('div.tag', {}, p.kind === 'trial' ? 'Trial reel' : 'Reel'), h('div.shade', { style: { pointerEvents: 'none' } }, h('b', {}, `@${conn?.username || 'account'}`), h('p', {}, p.caption || 'Your caption appears here'))] : h('div.none', {}, 'Add a video to preview the Reel')),
+      h('div.phone', {}, src ? [h('video', { src, poster: p.thumbAssetId ? `/api/assets/${p.thumbAssetId}/thumb` : p.asset.hasThumb ? `/api/assets/${p.asset.id}/thumb` : null, controls: true, loop: true, playsinline: true, preload: 'metadata', muted: true }), h('div.tag', {}, p.kind === 'trial' ? 'Trial reel' : 'Reel'), h('div.shade', { style: { pointerEvents: 'none' } }, h('b', {}, `@${conn?.username || 'account'}`), h('p', {}, p.caption || 'Your caption appears here'))] : h('div.none', {}, 'Add a video to preview the Reel')),
       p ? h('div.sm.muted', { style: { textAlign: 'center', maxWidth: '288px' } }, p.kind === 'trial' ? 'Trial Reels are shown first to people who do not follow you. Preview is approximate.' : 'Preview is approximate.') : null);
   }
 

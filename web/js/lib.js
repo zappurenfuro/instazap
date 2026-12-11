@@ -54,6 +54,7 @@ const PATHS = {
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>', link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   brand: '<path d="M6 5h12L9 19h9"/>',
   bolt: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>', play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>', down: '<path d="m6 9 6 6 6-6"/>',
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
 };
 export function icon(name) {
@@ -185,8 +186,15 @@ export const num = (n) => (n == null ? '-' : new Intl.NumberFormat('en-US').form
 export const STATUS_LABEL = { draft: 'Draft', validating: 'Validating', converting: 'Converting', preparing_upload: 'Preparing upload', uploading: 'Uploading', processing: 'Processing', ready_to_publish: 'Ready to publish', publishing: 'Publishing', published: 'Published', failed: 'Failed', scheduled: 'Scheduled', canceled: 'Canceled' };
 export const isActive = (s) => ['validating', 'converting', 'preparing_upload', 'uploading', 'processing', 'ready_to_publish', 'publishing'].includes(s);
 export const statusBadge = (s) => h('span.badge' + (s === 'published' ? '.pos' : s === 'failed' ? '.neg' : ''), {}, isActive(s) ? h('span.dot.warn') : null, STATUS_LABEL[s] || s);
-export const kindBadge = (p) => (p.kind === 'trial' ? h('span.badge.trial', { 'data-tip': 'Requested as a Trial Reel. Meta exposes no field to confirm trial status; check the Trial reels tab in the Instagram app.' }, 'Trial') : h('span.badge', {}, 'Regular'));
-export const thumbEl = (p, cls = '') => h('div.thumb' + cls, { style: p.asset?.hasThumb ? { backgroundImage: `url(/api/assets/${p.asset.id}/thumb)` } : {} });
+export const kindBadge = (p) => (p.source === 'instagram' ? h('span.badge', { 'data-tip': 'Posted on Instagram outside Instazap. Shown read-only.' }, p.typeLabel) : p.kind === 'trial' ? h('span.badge.trial', { 'data-tip': 'Requested as a Trial Reel. Meta exposes no field to confirm trial status; check the Trial reels tab in the Instagram app.' }, 'Trial') : h('span.badge', {}, 'Regular'));
+// A custom cover wins over the video frame; posts that already existed on Instagram bring their own picture.
+export const thumbSrc = (p) => (p.thumbUrl || (p.thumbAssetId ? `/api/assets/${p.thumbAssetId}/thumb` : p.asset?.hasThumb ? `/api/assets/${p.asset.id}/thumb` : null));
+export const thumbEl = (p, cls = '') => { const src = thumbSrc(p); return h('div.thumb' + cls, { style: src ? { backgroundImage: `url("${src}")` } : {} }); };
+export function ago(ms, now = Date.now()) {
+  if (!ms) return 'never';
+  const m = Math.round((now - ms) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+}
 export const empty = (ic, title, text, action) => h('div.empty', {}, icon(ic), h('b', { style: { fontWeight: 500, color: 'var(--text)' } }, title), text ? h('p', {}, text) : null, action);
 export const loading = () => h('div.row', { style: { padding: '48px', justifyContent: 'center' } }, h('span.spin'), h('span.muted', {}, 'Loading'));
 export const copyText = async (t) => { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { toast('Copy failed', 'err'); } };
