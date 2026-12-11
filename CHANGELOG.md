@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix: when Meta refuses a Trial Reel because its API cap is reached (error 2207078), the publish now fails once with Meta's message instead of being re-sent four times as "ambiguous". The Overview quota card counts Trial Reels published in the last 24 h and shows when the oldest leaves the window.
 - Analytics: skip rate metric for Reels, and an account follower history (a reading every 6 hours) shown per Reel as followers when posted / +24 h / +7 d, also in the CSV. The change is account-wide, not attributed to the Reel.
 - Analytics CSV export now includes local weekday/hour, hashtags, trial graduation, scheduled time, video length/resolution/size, engagement and per-view ratios, watch completion, views rank and auto-reply campaign results.
 
