@@ -11,7 +11,7 @@ Zero-dependency Node 22 (ESM), `node:sqlite`, vanilla ES-module frontend, no bui
 - `public.js` the only server exposed through the tunnel. `tunnel.js` cloudflared, ngrok, manual.
 - `media.js` ffprobe validation and ffmpeg convert (NVENC first). `assets.js` library.
 - `secrets.js` DPAPI store. `redact.js` secret scrubbing for all logs and stored API traces.
-- `autoreply.js` optional module, off by default. `insights.js` analytics. `tz.js` timezone math. `db.js` schema, versioning and settings. `profiles.js` data folder and account profiles. `igsync.js` imports existing Instagram posts.
+- `autoreply.js` optional module, off by default. `insights.js` analytics. `tz.js` timezone math. `db.js` schema, versioning and settings. `profiles.js` data folder and account profiles. `igsync.js` imports existing Instagram posts. `cli.js` automation front end (writes drafts/schedules; the running app publishes).
 - `mock-meta.js` fake Graph API for tests and `--mock-meta`.
 - `web/js/pages/*.js` one module per sidebar page; `web/js/lib.js` shared UI helpers.
 

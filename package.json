@@ -33,6 +33,7 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "start:mock": "node --disable-warning=ExperimentalWarning server/index.js --mock-meta",
+    "cli": "node --disable-warning=ExperimentalWarning server/cli.js",
     "test": "node --disable-warning=ExperimentalWarning --test --test-force-exit --test-timeout=120000 \"test/*.test.js\""
   }
 }

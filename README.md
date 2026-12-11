@@ -73,6 +73,25 @@ Off by default. When off, `/webhook` does not exist and nothing is changed on Me
 - Meta's documentation says nothing about comments, webhooks or private replies for Trial Reels. Campaigns attached to a Trial Reel are shown as "armed, unverified".
 - Only one callback URL per Meta app object exists, so switching between hosts means changing it in the Meta dashboard. Instazap never edits your subscriptions.
 
+## Automation (command line)
+
+`launch\instazap-cli.cmd` (or `npm run cli --`) lets scripts and agents such as Claude Code queue posts without the dashboard login key. It writes into your data folder and the running app does the publishing, so Instazap must be open at the time.
+
+```powershell
+# save a draft only
+launch\instazap-cli.cmd post --video clip.mp4 --caption "text"
+# publish as soon as the app picks it up (~1 minute), as a regular Reel, and wait for the result
+launch\instazap-cli.cmd post --video clip.mp4 --caption-file caption.txt --regular --now --wait
+# schedule (app time zone), as a Trial Reel with automatic graduation
+launch\instazap-cli.cmd post --video clip.mp4 --caption "text" --trial --graduation SS_PERFORMANCE --at 2026-12-20T18:00
+# attach an auto-reply campaign copied from an existing one
+launch\instazap-cli.cmd post --video clip.mp4 --caption "text" --now --keywords BLENDER --like "Blender Master"
+launch\instazap-cli.cmd campaign --keywords BLENDER --like "Blender Master" --post <post id>
+launch\instazap-cli.cmd status <post id>
+```
+
+Running `post` with `--now` or `--at` counts as the one-time live-publish confirmation, so no word has to be typed. Without them it only saves a draft. Other options: `--cover image.jpg`, `--feed`, `--reply`, `--dm`, `--exact`.
+
 ## Analytics
 
 Covers Reels published here and Reels that already existed on the account. It shows when the numbers were last fetched. Uses official insights (`views`, `reach`, `likes`, `comments`, `shares`, `saved`, `total_interactions`, average watch time). It needs the `instagram_manage_insights` permission; if the token lacks it, the page shows the exact steps instead of zeros. Meta does not document insights for Trial Reels.

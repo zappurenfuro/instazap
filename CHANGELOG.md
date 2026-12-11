@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Command-line interface (`launch\instazap-cli.cmd`) for automation: drafts, scheduling/immediate publishing, campaigns, status. No dashboard key needed.
+
 ## 1.1.0
 
 - Existing Instagram posts are imported (read-only) and appear in History, Analytics and as Auto-Reply targets. Refreshed on connect, every six hours and with Sync from Instagram.
