@@ -100,6 +100,8 @@ export const DEFAULTS = {
   ig_full_at: 0, // last complete walk of the account (refreshes the expiring thumbnail links)
   token_info: null, // non-secret facts from the last token check
   trial_verify: null, // result of the last 'Verify with Meta' run
+  analytics_limit_enabled: false, // refresh only the newest reels instead of all of them
+  analytics_limit: 25,
   autoreply_enabled: false,
   autoreply_ig_user_id: '',
   autoreply_api_version: 'v27.0',

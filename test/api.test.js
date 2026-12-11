@@ -8,7 +8,7 @@ import test from 'node:test';
 import { createApp } from '../server/app.js';
 import { createLink, revokeLinks } from '../server/public.js';
 import { fromLocalInput } from '../server/tz.js';
-import { makeApp, makeFixtures, rawUpload, settle, tmpDir } from './helpers.js';
+import { makeApp, makeFixtures, rawUpload, settle, tmpDir, waitFor } from './helpers.js';
 
 const rawReq = (port, opts) => new Promise((resolve, reject) => {
   const r = http.request({ host: '127.0.0.1', port, ...opts }, (res) => { const c = []; res.on('data', (d) => c.push(d)); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(c) })); });
@@ -153,19 +153,22 @@ test('bulk scheduling spreads posts over days at given times and reports quota r
   await t.close();
 });
 
+/** The refresh runs in the background; wait for it to finish and return the analytics view. */
+const refreshed = (t) => waitFor(async () => { const a = await t.api('GET', '/api/analytics'); return !a.body.refresh.running && a.body.refresh.finishedAt ? a : null; }, { label: 'analytics refresh' });
+
 test('analytics: permission errors are explained, never shown as zero; analytics failure does not affect publishing', async () => {
   const t = await makeApp(); t.connect(); t.app.settings.set('live_confirmed_at', Date.now());
   const up = await rawUpload(t, makeFixtures().good);
   const p = t.app.publisher.createDraft({ asset_id: up.body.id, caption: 'a' });
   t.app.publisher.publishNow(p.id); await settle(t, p.id, ['published']);
   t.meta.state.insightsPermission = false;
-  const r = await t.api('POST', '/api/analytics/refresh', {});
-  assert.equal(r.body.permissionDenied, true); assert.match(r.body.help.needed, /instagram_manage_insights/);
-  const a = await t.api('GET', '/api/analytics');
+  await t.api('POST', '/api/analytics/refresh', {});
+  const a = await refreshed(t);
+  assert.equal(a.body.refresh.permissionDenied, true); assert.match(a.body.help.needed, /instagram_manage_insights/);
   assert.equal(a.body.reels[0].insights.views.error, 'permission'); assert.equal(a.body.reels[0].insights.views.value, null);
   t.meta.state.insightsPermission = true;
   await t.api('POST', '/api/analytics/refresh', {});
-  assert.equal((await t.api('GET', '/api/analytics')).body.reels[0].insights.views.value, 42);
+  assert.equal((await refreshed(t)).body.reels[0].insights.views.value, 42);
   await t.close();
 });
 

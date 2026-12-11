@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Analytics refresh runs in the background on the server: rows update as each Reel is fetched, it continues when you open another page, and stops early if Instagram refuses (token, permission, rate limit). Optional "only refresh the newest N Reels" setting, off by default.
+- Click a Reel in Analytics for a popup with every metric, when it was fetched, and a refresh for that Reel.
+
 - Command-line interface (`launch\instazap-cli.cmd`) for automation: drafts, scheduling/immediate publishing, campaigns, status. No dashboard key needed.
 
 ## 1.1.0

@@ -5,7 +5,7 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { openDb, SCHEMA_VERSION } from '../server/db.js';
 import { adoptLegacyData, createProfiles } from '../server/profiles.js';
-import { makeApp, makeFixtures, rawUpload, tmpDir } from './helpers.js';
+import { makeApp, makeFixtures, rawUpload, tmpDir, waitFor } from './helpers.js';
 
 test('profiles: the main profile is the root folder; new ones get their own folder and can be switched', () => {
   const root = tmpDir();
@@ -108,7 +108,7 @@ test('existing Instagram posts are imported, de-duplicated against app posts, an
   assert.equal(an.lastRefreshAt, null);
   assert.deepEqual(an.reels.map((r) => r.mediaId).sort(), ['m_new', 'old1']);
   await t.api('POST', '/api/analytics/refresh', {});
-  an = (await t.api('GET', '/api/analytics')).body;
+  an = (await waitFor(async () => { const a = await t.api('GET', '/api/analytics'); return a.body.refresh.finishedAt ? a : null; })).body;
   assert.ok(an.lastRefreshAt > 0); assert.ok(an.reels.every((r) => r.fetchedAt === an.lastRefreshAt || r.fetchedAt > 0));
   // a campaign can target an imported post by media id
   const c = await t.api('POST', '/api/autoreply/campaigns', { name: 'old', keywords: ['hi'], replies: ['yo'], mediaId: 'old2' });
@@ -159,5 +159,35 @@ test('account profiles: add switches to a fresh account; switching is refused wh
   t.app.db.prepare("INSERT INTO posts(id,status,created_at,updated_at) VALUES('busy','uploading',1,1)").run();
   assert.equal((await t.api('POST', '/api/profiles/switch', { id: 'default' })).status, 400);
   assert.equal((await t.api('GET', '/api/profiles')).body.current, add.id, 'still on the same account');
+  await t.close();
+});
+
+test('analytics refresh runs in the background, reports progress, honours the newest-N setting and stops when Instagram refuses', async () => {
+  const t = await makeApp(); t.connect();
+  for (let i = 1; i <= 5; i++) t.meta.state.media.push({ id: `r${i}`, caption: `reel ${i}`, timestamp: new Date(Date.UTC(2026, 0, i)).toISOString(), permalink: `https://www.instagram.com/reel/r${i}/` });
+  await t.api('POST', '/api/instagram/sync');
+  const done = () => waitFor(async () => { const a = await t.api('GET', '/api/analytics'); return a.body.refresh.finishedAt ? a.body : null; });
+  assert.equal((await t.api('POST', '/api/analytics/refresh', {})).body.started, true);
+  let a = await done();
+  assert.equal(a.refresh.total, 5); assert.equal(a.refresh.done, 5); assert.ok(a.reels.every((r) => r.insights.views.value === 42));
+  // the newest-N setting is off by default and limits the run when on
+  assert.equal(a.limit, null);
+  assert.equal((await t.api('PUT', '/api/settings', { analytics_limit_enabled: true, analytics_limit: 2 })).status, 200);
+  t.app.db.exec('DELETE FROM insights');
+  await t.api('POST', '/api/analytics/refresh', {}); a = await done();
+  assert.equal(a.refresh.total, 2); assert.equal(a.limit, 2);
+  assert.deepEqual(a.reels.filter((r) => r.fetchedAt).map((r) => r.mediaId).sort(), ['r4', 'r5'], 'the newest two');
+  assert.equal((await t.api('PUT', '/api/settings', { analytics_limit: 0 })).status, 400);
+  // one Reel on demand
+  assert.equal((await t.api('POST', '/api/analytics/refresh', { mediaId: 'r1' })).status, 200);
+  assert.equal((await t.api('POST', '/api/analytics/refresh', { mediaId: 'nope' })).status, 404);
+  assert.ok((await t.api('GET', '/api/analytics')).body.reels.find((r) => r.mediaId === 'r1').fetchedAt);
+  // a refusal stops the whole run instead of hammering Instagram once per Reel
+  t.meta.state.insightsPermission = false; t.app.db.exec('DELETE FROM insights');
+  await t.api('PUT', '/api/settings', { analytics_limit_enabled: false });
+  const before = t.meta.state.requests.length;
+  await t.api('POST', '/api/analytics/refresh', {}); a = await done();
+  assert.equal(a.refresh.permissionDenied, true); assert.equal(a.refresh.done, 1, 'stopped after the first Reel'); assert.ok(a.help);
+  assert.ok(t.meta.state.requests.length - before <= 3);
   await t.close();
 });

@@ -20,7 +20,7 @@ export const PERMISSION_HELP = {
 
 export async function refreshInsights({ db, meta, mediaId, now = Date.now }) {
   const put = db.prepare('INSERT INTO insights(media_id,metric,value,error,fetched_at) VALUES(?,?,?,?,?) ON CONFLICT(media_id,metric) DO UPDATE SET value=excluded.value,error=excluded.error,fetched_at=excluded.fetched_at');
-  let permissionDenied = false, halted = null;
+  let permissionDenied = false, halted = null, haltKind = null;
   for (const [metric] of METRICS) {
     if (halted) { put.run(mediaId, metric, null, halted, now()); continue; }
     try {
@@ -31,11 +31,11 @@ export async function refreshInsights({ db, meta, mediaId, now = Date.now }) {
     } catch (e) {
       const text = e instanceof MetaError && e.kind === 'permission' ? 'permission' : explain(e).slice(0, 300);
       if (e instanceof MetaError && e.kind === 'permission') permissionDenied = true;
-      if (e instanceof MetaError && ['permission', 'auth', 'rate_limit'].includes(e.kind)) halted = text; // no point asking for the other metrics
+      if (e instanceof MetaError && ['permission', 'auth', 'rate_limit'].includes(e.kind)) { halted = text; haltKind = e.kind; } // no point asking for the other metrics
       put.run(mediaId, metric, null, text, now());
     }
   }
-  return permissionDenied;
+  return { permissionDenied, haltKind };
 }
 
 export function readInsights(db, mediaId) {

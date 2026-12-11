@@ -43,6 +43,8 @@ const SETTING_RULES = {
     return true;
   },
   autostart_tunnel: (v) => typeof v === 'boolean',
+  analytics_limit_enabled: (v) => typeof v === 'boolean',
+  analytics_limit: (v) => Number.isInteger(v) && v >= 1 && v <= 1000,
   autoreply_enabled: (v) => typeof v === 'boolean',
   autoreply_max_per_hour: (v) => Number.isInteger(v) && v >= 1 && v <= 500,
   theme: (v) => ['dark', 'light'].includes(v),
@@ -376,26 +378,48 @@ export function registerRoutes(r, ctx) {
     ...db.prepare("SELECT * FROM posts WHERE status='published' AND media_id IS NOT NULL ORDER BY published_at DESC LIMIT ?").all(limit).map((p) => postView(p)),
     ...db.prepare(`SELECT * FROM ig_media WHERE product_type='REELS' AND ${NOT_OURS} ORDER BY posted_at DESC LIMIT ?`).all(limit).map(igView),
   ].sort((a, b) => (b.publishedAt || 0) - (a.publishedAt || 0)).slice(0, limit);
+  // The refresh runs here on the server, one Reel at a time, so it carries on when the page is closed or another page is open.
+  const job = ctx.state.insights = { running: false, total: 0, done: 0, startedAt: null, finishedAt: null, permissionDenied: false, error: null };
+  const HALT_TEXT = { auth: 'The access token is invalid or expired. Replace it in Settings.', rate_limit: 'Instagram is rate limiting requests. Wait a while and refresh again.' };
+  async function refreshAll(meta) {
+    const rows = reelRows(settings.get('analytics_limit_enabled') ? settings.get('analytics_limit') : 1000);
+    Object.assign(job, { running: true, total: rows.length, done: 0, startedAt: now(), finishedAt: null, permissionDenied: false, error: null });
+    try {
+      for (const p of rows) {
+        const res = await refreshInsights({ db, meta, mediaId: p.mediaId, now });
+        job.done++;
+        if (res.permissionDenied) job.permissionDenied = true;
+        if (res.haltKind) { job.error = HALT_TEXT[res.haltKind] || null; break; } // every other Reel would fail the same way
+      }
+    } catch (e) { job.error = explain(e); log('error', 'analytics refresh failed', e); }
+    job.running = false; job.finishedAt = now();
+  }
   r.get('/api/analytics', () => {
-    const reels = reelRows(50).map((p) => {
+    const reels = reelRows(500).map((p) => {
       const insights = readInsights(db, p.mediaId);
       return { ...p, insights, fetchedAt: Math.max(0, ...Object.values(insights).map((i) => i.at || 0)) || null };
     });
     return {
       metrics: METRICS.map(([key, label]) => ({ key, label })),
       reels, lastRefreshAt: db.prepare('SELECT MAX(fetched_at) m FROM insights').get().m || null,
-      help: PERMISSION_HELP, timezone: tz(),
+      refresh: { ...job }, limit: settings.get('analytics_limit_enabled') ? settings.get('analytics_limit') : null,
+      help: job.permissionDenied ? PERMISSION_HELP : null, timezone: tz(),
       trialNote: "Meta's insights documentation does not mention Trial Reels. Whatever Meta returns for a Trial Reel is shown as-is; metrics Meta refuses are shown as unavailable, never as zero.",
     };
   });
+  /** No body: refresh every Reel (or the newest N, per setting) in the background. `mediaId`: just that Reel, now. */
   r.post('/api/analytics/refresh', async ({ req }) => {
-    const { postId } = await readJson(req);
+    const { mediaId } = await readJson(req);
     const meta = getMeta();
     if (!meta) throw new UserError('Connect an Instagram account first.');
-    const rows = postId ? [must(postId)] : reelRows(25).map((p) => ({ media_id: p.mediaId }));
-    let denied = false;
-    for (const p of rows) if (p.media_id) denied = (await refreshInsights({ db, meta, mediaId: p.media_id, now })) || denied;
-    return { refreshed: rows.length, permissionDenied: denied, help: denied ? PERMISSION_HELP : null };
+    if (mediaId) {
+      if (!reelRows(1000).some((p) => p.mediaId === mediaId)) throw new HttpError(404, 'Reel not found');
+      const res = await refreshInsights({ db, meta, mediaId, now });
+      return { ...res, help: res.permissionDenied ? PERMISSION_HELP : null };
+    }
+    if (job.running) return { started: false, running: true };
+    refreshAll(meta); // not awaited: the page polls /api/analytics for progress
+    return { started: true };
   });
 
   // ---------- auto-reply (optional module) ----------

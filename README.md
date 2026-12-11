@@ -94,7 +94,7 @@ Running `post` with `--now` or `--at` counts as the one-time live-publish confir
 
 ## Analytics
 
-Covers Reels published here and Reels that already existed on the account. It shows when the numbers were last fetched. Uses official insights (`views`, `reach`, `likes`, `comments`, `shares`, `saved`, `total_interactions`, average watch time). It needs the `instagram_manage_insights` permission; if the token lacks it, the page shows the exact steps instead of zeros. Meta does not document insights for Trial Reels.
+Covers Reels published here and Reels that already existed on the account. It shows when the numbers were last fetched. Refresh from Instagram runs on the server one Reel at a time, so each Reel's numbers appear as they arrive and it carries on if you leave the page; Settings > Analytics can limit it to the newest N Reels (off by default). Click a Reel for a popup with all its numbers and a refresh for just that Reel. Uses official insights (`views`, `reach`, `likes`, `comments`, `shares`, `saved`, `total_interactions`, average watch time). It needs the `instagram_manage_insights` permission; if the token lacks it, the page shows the exact steps instead of zeros. Meta does not document insights for Trial Reels.
 
 ## Safety
 
