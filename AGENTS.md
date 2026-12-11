@@ -1,0 +1,35 @@
+# Instazap: notes for coding agents
+
+Zero-dependency Node 22 (ESM), `node:sqlite`, vanilla ES-module frontend, no build step. Start with `node --disable-warning=ExperimentalWarning server/index.js [--mock-meta] [--no-open]`. Tests: `npm test`.
+
+## Map
+
+- `server/index.js` entry, single-instance via port bind. `app.js` wires everything, admin-server security (Host, cookie, CSRF header, Origin, CSP).
+- `routes.js` all `/api/*` routes. `http.js` router, static serving confined to `web/`.
+- `publisher.js` the state machine: draft, scheduled, validating, converting, uploading, processing, ready_to_publish, publishing, published, failed, canceled. Steps: `stageCreate`, `stagePoll`, `stagePublish`, `stageReconcile`.
+- `meta.js` Graph client. `buildContainerRequest` is the only place that decides trial vs regular.
+- `public.js` the only server exposed through the tunnel. `tunnel.js` cloudflared, ngrok, manual.
+- `media.js` ffprobe validation and ffmpeg convert (NVENC first). `assets.js` library.
+- `secrets.js` DPAPI store. `redact.js` secret scrubbing for all logs and stored API traces.
+- `autoreply.js` optional module, off by default. `insights.js` analytics. `tz.js` timezone math. `db.js` schema and settings.
+- `mock-meta.js` fake Graph API for tests and `--mock-meta`.
+- `web/js/pages/*.js` one module per sidebar page; `web/js/lib.js` shared UI helpers.
+
+## Invariants (do not break)
+
+- Never fall back from Trial to regular Reel. A trial request always carries `trial_params`; a regular one never does.
+- Call `media_publish` only for a persisted container that Meta reports `FINISHED`. Create a second container only if the first is `EXPIRED` or `ERROR`. A polling timeout is not a failure.
+- Ambiguous publish errors go to reconcile, never to a blind retry.
+- The first live publish needs the typed confirmation (`live_confirmed_at`).
+- Tokens never leave `secrets.js` except into the Meta client; register any new secret with `redact`.
+- Publishing and auto-reply credentials are separate. Auto-reply never touches Meta subscriptions.
+- The public server serves only `/healthz`, `/v/<token>`, and `/webhook` when auto-reply is on.
+- Editing content (video, caption, kind, graduation, cover) clears the stored container and prepared file; after `publish_started_at` is set content can no longer change.
+- `findPublished` never adopts a media id another post already owns, and never matches on an empty caption.
+- Use the live quota from Meta, not a constant.
+- Rendering and conversion use the GPU (NVENC) when available; fall back to CPU only when it is not, and say so.
+
+## Conventions
+
+- Keep the change small; no new dependencies. Add a test next to non-trivial logic (`test/*.test.js`, helpers in `test/helpers.js`).
+- Frontend: tokens in `web/styles.css`, 4px grid, weights 400/500, one accent, no gradients or glows, inline SVG icons from `lib.js`.
