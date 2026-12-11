@@ -1,0 +1,97 @@
+import { get, h, icon, modal, fail, loading } from './lib.js';
+
+const PAGES = [
+  ['overview', 'Overview', 'overview', 'o'], ['publisher', 'Publisher', 'upload', 'p'], ['planner', 'Planner', 'calendar', 'l'],
+  ['drafts', 'Drafts', 'file', 'd'], ['history', 'Publishing History', 'history', 'h'], ['analytics', 'Analytics', 'chart', 'a'],
+  ['auto-reply', 'Auto-Reply', 'reply', 'r'], ['auto-dm', 'Auto-DM', 'send', 'm'], ['settings', 'Settings', 'settings', 's'],
+];
+const loaders = Object.fromEntries(PAGES.map(([id]) => [id, () => import(`./pages/${id}.js`)]));
+
+const $ = (id) => document.getElementById(id);
+const state = { cleanup: [], nav: 0, summary: null };
+
+function parseHash() {
+  const [path, qs] = (location.hash.slice(2) || 'overview').split('?');
+  return { id: PAGES.some((p) => p[0] === path) ? path : 'overview', params: new URLSearchParams(qs || '') };
+}
+
+async function route() {
+  const { id, params } = parseHash();
+  const nav = ++state.nav;
+  state.cleanup.splice(0).forEach((f) => f());
+  document.querySelectorAll('#layer .scrim, #layer .menu').forEach((n) => n.remove());
+  const title = PAGES.find((p) => p[0] === id)[1];
+  document.title = `${title} · Instazap`;
+  $('title').textContent = title;
+  $('title').tabIndex = -1; if (state.nav > 1) $('title').focus({ preventScroll: true }); // keyboard users land on the page, not on <body>
+  $('head-actions').replaceChildren();
+  const page = $('page');
+  page.replaceChildren(loading());
+  drawNav();
+  try {
+    const mod = await loaders[id]();
+    if (nav !== state.nav) return;
+    const root = h('div');
+    page.replaceChildren(root);
+    page.classList.remove('enter'); void page.offsetWidth; page.classList.add('enter');
+    const ctx = {
+      root, params, refreshSummary,
+      actions: (...els) => $('head-actions').replaceChildren(...els),
+      poll(fn, ms) { const t = setInterval(() => { if (!document.hidden) fn(); }, ms); state.cleanup.push(() => clearInterval(t)); },
+      onCleanup: (f) => state.cleanup.push(f),
+      go: (hash) => { location.hash = hash; },
+    };
+    const out = await mod.default(ctx);
+    if (typeof out === 'function') state.cleanup.push(out);
+  } catch (e) {
+    if (nav === state.nav) page.replaceChildren(h('div.callout.bad', {}, icon('alert'), h('div', {}, h('b', {}, 'This page failed to load'), h('p.t2', {}, e.message))));
+  }
+}
+
+function drawNav() {
+  const { id } = parseHash();
+  const s = state.summary;
+  const counts = { drafts: s?.counts?.draft, publisher: null, planner: s?.counts?.scheduled };
+  const conn = s?.connection;
+  $('side').replaceChildren(
+    h('div.brand', {}, icon('brand'), h('span', {}, 'Instazap')),
+    h('a.acct', { href: '#/settings', 'aria-label': 'Account', style: { textDecoration: 'none' } },
+      conn?.picture ? h('img', { src: conn.picture, alt: '', referrerpolicy: 'no-referrer' }) : h('div.av'),
+      h('div.trunc', {}, h('b.trunc', {}, conn?.connected ? `@${conn.username}` : 'Not connected'), h('span.sm.muted', {}, conn?.connected ? `Graph ${conn.version}` : 'Open Settings to connect'))),
+    h('nav.nav', { 'aria-label': 'Main' }, PAGES.map(([pid, label, ic]) => [
+      pid === 'settings' ? h('div.gap') : null,
+      h('a', { href: `#/${pid}`, 'aria-current': pid === id ? 'page' : null }, icon(ic), h('span.lbl', {}, label), counts[pid] ? h('span.count', {}, counts[pid]) : null),
+    ])),
+    h('div.side-foot', {},
+      h('div.row', {}, h('span.dot' + (s && Date.now() - s.schedulerLastTick < 60000 ? '.on' : '')), h('span.sm.t2', {}, 'Scheduler')),
+      h('span.sm.muted', {}, 'Scheduled posts publish only while this app is running.'),
+      h('span.sm.muted', {}, h('kbd', {}, '?'), ' shortcuts')),
+  );
+}
+
+export async function refreshSummary() {
+  try { state.summary = await get('/api/overview'); document.documentElement.dataset.theme = state.summary.theme || document.documentElement.dataset.theme; drawNav(); } catch { /* shown by pages */ }
+  return state.summary;
+}
+
+// ---------- keyboard ----------
+let chord = 0;
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('input,textarea,select,[contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === '?') { showHelp(); return; }
+  if (e.key === 'g') { chord = Date.now(); return; }
+  if (chord && Date.now() - chord < 1200) {
+    const p = PAGES.find((x) => x[3] === e.key);
+    if (p) { location.hash = `#/${p[0]}`; chord = 0; e.preventDefault(); }
+  }
+});
+function showHelp() {
+  const rows = [['g then o / p / l / d / h / a / r / m / s', 'Go to Overview, Publisher, Planner, Drafts, History, Analytics, Auto-Reply, Auto-DM, Settings'], ['n', 'New video (Publisher)'], ['Ctrl+S', 'Save draft (Publisher)'], ['Ctrl+Enter', 'Publish now (Publisher)'], ['Right-click', 'Context menu on posts'], ['Esc', 'Close dialog'], ['?', 'This help']];
+  modal({ title: 'Keyboard shortcuts', body: h('div.stack-sm', {}, rows.map(([k, d]) => h('div.row.sp', {}, h('span.t2', {}, d), h('kbd', {}, k)))), actions: [{ label: 'Close', cls: 'primary' }] });
+}
+
+if (location.search) history.replaceState(null, '', location.pathname + location.hash); // drop the one-time launch key from the address bar
+addEventListener('hashchange', route);
+addEventListener('unhandledrejection', (e) => { if (e.reason?.name === 'ApiError') { fail(e.reason); e.preventDefault(); } });
+await refreshSummary();
+route();
