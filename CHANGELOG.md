@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0
+
+- Existing Instagram posts are imported (read-only) and appear in History, Analytics and as Auto-Reply targets. Refreshed on connect, every six hours and with Sync from Instagram.
+- A custom cover is used as the picture for the post everywhere in the app, not only on Instagram.
+- Analytics shows when the numbers were last fetched, per Reel and overall.
+- Auto-Reply uses the connected account and token by default; only the app secret is needed. A separate reply token is still possible.
+- Account profiles: add another account from the sidebar for a fresh setup and switch between accounts.
+- Help page: how to create and connect the Meta app, publish, schedule, set up auto-reply, and update.
+- Data moved to `%LOCALAPPDATA%\Instazap` and the database is versioned: a new release keeps and upgrades your data (backup first). Data from 1.0.0 is copied across on first start.
+- Layout: page header controls line up with the content edge; encoder dropdown aligned; more room in the sidebar footer.
+
 ## 1.0.0
 
 First release.

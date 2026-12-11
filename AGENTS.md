@@ -11,7 +11,7 @@ Zero-dependency Node 22 (ESM), `node:sqlite`, vanilla ES-module frontend, no bui
 - `public.js` the only server exposed through the tunnel. `tunnel.js` cloudflared, ngrok, manual.
 - `media.js` ffprobe validation and ffmpeg convert (NVENC first). `assets.js` library.
 - `secrets.js` DPAPI store. `redact.js` secret scrubbing for all logs and stored API traces.
-- `autoreply.js` optional module, off by default. `insights.js` analytics. `tz.js` timezone math. `db.js` schema and settings.
+- `autoreply.js` optional module, off by default. `insights.js` analytics. `tz.js` timezone math. `db.js` schema, versioning and settings. `profiles.js` data folder and account profiles. `igsync.js` imports existing Instagram posts.
 - `mock-meta.js` fake Graph API for tests and `--mock-meta`.
 - `web/js/pages/*.js` one module per sidebar page; `web/js/lib.js` shared UI helpers.
 
@@ -22,7 +22,9 @@ Zero-dependency Node 22 (ESM), `node:sqlite`, vanilla ES-module frontend, no bui
 - Ambiguous publish errors go to reconcile, never to a blind retry.
 - The first live publish needs the typed confirmation (`live_confirmed_at`).
 - Tokens never leave `secrets.js` except into the Meta client; register any new secret with `redact`.
-- Publishing and auto-reply credentials are separate. Auto-reply never touches Meta subscriptions.
+- Auto-reply uses the publishing token only when no separate `reply_token` is saved; a saved one always wins and stays independent. Auto-reply never touches Meta subscriptions.
+- Data lives outside the program folder (`profiles.js`). Schema changes bump `SCHEMA_VERSION` in `db.js` and add a `MIGRATIONS` step; an older database is backed up first and a newer one is refused. Never rewrite data in place without a migration.
+- Each account profile is its own data folder; the server restarts onto it (`index.js`). Imported Instagram posts (`ig_media`) are read-only and are never mixed into `posts`.
 - The public server serves only `/healthz`, `/v/<token>`, and `/webhook` when auto-reply is on.
 - Editing content (video, caption, kind, graduation, cover) clears the stored container and prepared file; after `publish_started_at` is set content can no longer change.
 - `findPublished` never adopts a media id another post already owns, and never matches on an empty caption.

@@ -17,7 +17,10 @@
 - **Planner and scheduler**: calendar and queue views, drag-to-reschedule, drafts, bulk scheduling across days, a time zone you choose (default Asia/Jakarta) and a persistent scheduler with a missed-schedule policy.
 - **Safe publishing**: every step is saved, so a restart resumes where it stopped. An ambiguous publish is checked against your recent Instagram posts before anything is retried, so a Reel is never posted twice.
 - **Live quota meter, publishing history and analytics** (Instagram insights, with a clear explanation when the permission is missing).
-- **Optional auto-reply and auto-DM** for comments, with its own credentials. Off by default; switching it on or off never touches your Meta subscriptions.
+- **Optional auto-reply and auto-DM** for comments. It uses the account you connected (or a separate token if you prefer) and only asks for your app secret. Off by default; switching it on or off never touches your Meta subscriptions.
+- **Your whole account, not just new posts**: existing Instagram posts are imported (read-only) into History, Analytics and the Auto-Reply target list. A custom cover is shown everywhere in the app.
+- **Several accounts**: add another account from the sidebar for a completely fresh setup and switch between them.
+- **In-app Help** with a step-by-step guide to creating the Meta app, connecting it, publishing and updating.
 - **GUI-only setup**: paste a token in Settings, test it, pick the account. Credentials are encrypted with Windows DPAPI and never reach the browser, logs or errors.
 - **Windows launcher** with a desktop shortcut and no terminal window.
 - **Temporary media hosting** behind a free tunnel (Cloudflare quick tunnel, ngrok, or your own URL) that serves only random, expiring links.
@@ -38,9 +41,13 @@ Requirements: Windows, Node.js 22.13 or newer, ffmpeg and ffprobe (Settings can 
 2. Double-click it. The dashboard opens at <http://127.0.0.1:4787>. `launch\Stop-Instazap.cmd` stops it.
 3. Open **Settings**, paste your Meta access token, press **Test connection**, pick the account, press **Save**.
 
-The shortcut opens the dashboard with a one-time launch key (`launch.key` in the data folder); opening the bare address in a browser shows a 403 on purpose. Everything is configured in the GUI. Credentials are stored encrypted with Windows DPAPI (current user only) in `data\secrets.json` and are never sent to the browser, logs or error messages.
+The shortcut opens the dashboard with a one-time launch key (`launch.key` in the data folder); opening the bare address in a browser shows a 403 on purpose. Everything is configured in the GUI. Credentials are stored encrypted with Windows DPAPI (current user only) in `secrets.json` in the data folder and are never sent to the browser, logs or error messages.
 
 Scheduled posts publish only while Instazap is running. If the app was closed at the scheduled time, Settings > Schedule decides whether it publishes late or is marked failed once it is more than the grace period overdue.
+
+### Where your data lives, and updating
+
+Everything (token, database, uploaded videos, every account) is kept in `%LOCALAPPDATA%\Instazap`, outside the program folder. To update, unzip the new release anywhere, start it, and it picks your data up and upgrades it in place; nothing needs to be filled in again. Before a database upgrade a copy is saved to `backups\` in that folder, and a release never edits data written by a newer one. Releases before 1.1 kept data in `<program folder>\data`; it is copied across once on the first start and the old folder is left untouched. Set `INSTAZAP_DATA` to use another folder.
 
 ## Publishing a Trial Reel
 
@@ -60,7 +67,7 @@ Install `cloudflared` (or ngrok) yourself; Instazap does not touch an existing t
 
 ## Auto-reply and auto-DM (optional)
 
-Off by default. When off, `/webhook` does not exist and nothing is changed on Meta's side, so your other host keeps working. Turn it on in **Auto-Reply**, enter its own reply token, app secret and account ID (separate from the publishing token), and point the Meta webhook `comments` field at the callback URL shown there. Campaigns match keywords and send a public reply and a private-reply DM (one per comment, within 7 days).
+Off by default. When off, `/webhook` does not exist and nothing is changed on Meta's side, so your other host keeps working. Turn it on in **Auto-Reply**, add your Meta app secret (the account and token come from Settings; you can save a separate reply token if you want the two kept independent), and point the Meta webhook `comments` field at the callback URL shown there. Campaigns match keywords and send a public reply and a private-reply DM (one per comment, within 7 days).
 
 - A Cloudflare quick-tunnel URL changes on every launch, so Meta would need updating each time. Use ngrok with a static domain or your own domain for a stable callback.
 - Meta's documentation says nothing about comments, webhooks or private replies for Trial Reels. Campaigns attached to a Trial Reel are shown as "armed, unverified".
@@ -68,7 +75,7 @@ Off by default. When off, `/webhook` does not exist and nothing is changed on Me
 
 ## Analytics
 
-Uses official insights (`views`, `reach`, `likes`, `comments`, `shares`, `saved`, `total_interactions`, average watch time). It needs the `instagram_manage_insights` permission; if the token lacks it, the page shows the exact steps instead of zeros. Meta does not document insights for Trial Reels.
+Covers Reels published here and Reels that already existed on the account. It shows when the numbers were last fetched. Uses official insights (`views`, `reach`, `likes`, `comments`, `shares`, `saved`, `total_interactions`, average watch time). It needs the `instagram_manage_insights` permission; if the token lacks it, the page shows the exact steps instead of zeros. Meta does not document insights for Trial Reels.
 
 ## Safety
 
