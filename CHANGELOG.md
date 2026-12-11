@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.2
 
 - Auto-Reply: campaigns on Trial Reels show as Active (comments on them were confirmed to work), instead of "Armed, unverified".
 - Auto-Reply: warns, on the page and with a dot in the sidebar, when the live callback URL is not the one you last confirmed in Meta, which is what happens after every restart with a quick tunnel.
