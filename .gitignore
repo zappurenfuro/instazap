@@ -1,0 +1,31 @@
+# runtime data: tokens, database, uploaded videos, launch key
+data/
+data-mock/
+secrets.json
+launch.key
+.key
+*.db
+*.db-wal
+*.db-shm
+startup*.log
+*.log
+
+# environment
+.env
+.env.*
+node_modules/
+
+# local tooling (not part of the app)
+.claude/
+CLAUDE.md
+graphify-out/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# build output
+dist/
+*.zip

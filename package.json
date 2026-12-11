@@ -1,0 +1,38 @@
+{
+  "name": "instazap",
+  "version": "1.0.0",
+  "description": "Self-hosted Instagram Reel publisher for one creator: Trial Reels, planner, scheduler and optional auto-reply. Official Graph API only, zero dependencies.",
+  "license": "MIT",
+  "author": "zappurenfuro",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zappurenfuro/instazap.git"
+  },
+  "homepage": "https://github.com/zappurenfuro/instazap#readme",
+  "bugs": {
+    "url": "https://github.com/zappurenfuro/instazap/issues"
+  },
+  "keywords": [
+    "instagram",
+    "reels",
+    "trial-reels",
+    "scheduler",
+    "publisher",
+    "graph-api",
+    "self-hosted",
+    "nodejs",
+    "windows"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "os": [
+    "win32"
+  ],
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "start:mock": "node --disable-warning=ExperimentalWarning server/index.js --mock-meta",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-force-exit --test-timeout=120000 \"test/*.test.js\""
+  }
+}
