@@ -32,8 +32,8 @@ export default async function overview(ctx) {
                 h('div.meter', { 'aria-hidden': 'true' }, Array.from({ length: 50 }, (_, i) => h('i' + (q.total && i < Math.round((q.used / q.total) * 50) ? '.on' : '')))),
                 h('div.sm.muted', {}, `${q.total != null ? q.total - q.used : '?'} remaining in a rolling ${Math.round((q.windowSec || 86400) / 3600)} h window · ${o.quota.upcoming} scheduled`),
               ] : h('p.t2', {}, o.quota?.error || 'Unavailable'),
-              h('hr'), h('div.row.sp', {}, h('span.t2', {}, 'Trial Reel quota'), h('span.muted', {}, 'Not exposed by Meta')),
-              h('div.sm.muted', {}, o.quota?.trial?.note))),
+              h('hr'), h('div.row.sp', {}, h('span.t2', {}, 'Trial Reel quota'), h('span.mono', {}, `${o.quota.trial.count24h} in 24 h`)),
+              h('div.sm.muted', {}, o.quota.trial.note, o.quota.trial.freesAt ? ` The oldest leaves the 24 h window at ${tzFmt(o.quota.trial.freesAt, tz, { dateStyle: 'medium', timeStyle: 'short' })}.` : ''))),
           h('div.panel', {}, h('div.ph', {}, h('h2', {}, 'System')), h('div.pb.stack-sm', {}, checks.map(([l, d, ok, href]) => h('div.row', {}, h('span.dot' + (ok === true ? '.on' : ok === false ? '.bad' : '')), h('div.grow', {}, href ? h('a', { href, style: { textDecoration: 'none' } }, l) : l, h('div.sm.muted.trunc', { title: d }, d)))))))));
   }
   function row(p, tz, live) {

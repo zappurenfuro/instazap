@@ -20,6 +20,7 @@ export class MetaError extends Error {
 export function classify({ code, subcode, status, isTransient }) {
   if (code === 190 || status === 401) return 'auth';
   if (subcode === 2207042) return 'quota';
+  if (subcode === 2207078) return 'trial_quota'; // Meta's separate, undocumented Trial Reel cap
   if ([4, 17, 32, 613, 80002].includes(code)) return 'rate_limit';
   if (code === 10 || (code >= 200 && code <= 299)) return 'permission';
   if ([2207050, 2207051].includes(subcode)) return 'restricted';
@@ -144,6 +145,7 @@ export function explain(e) {
     auth: 'The access token is invalid or expired. Replace it in Settings.',
     permission: 'The token lacks a required permission. Regenerate the token with that permission in Meta Business Settings.',
     quota: 'The 24-hour publishing quota is used up. Wait for the window to roll over.',
+    trial_quota: 'Meta caps Trial Reels published through the API per 24 hours. Retry once an earlier Trial Reel is more than 24 hours old (Overview shows when).',
     rate_limit: 'Meta is rate limiting this app. It will be retried with backoff.',
     restricted: 'Instagram has restricted this account for publishing.',
     expired: 'The media container expired; a fresh one is needed.',

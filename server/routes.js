@@ -18,7 +18,7 @@ const OPTIONAL_PERMS = [
   ['instagram_manage_comments', 'instagram_business_manage_comments', 'Auto-reply'],
   ['instagram_manage_messages', 'instagram_business_manage_messages', 'Auto-DM'],
 ];
-const TRIAL_QUOTA_NOTE = 'Meta does not expose a separate Trial Reel quota. The general API limit above is the only number available.';
+const TRIAL_QUOTA_NOTE = 'Meta caps Trial Reels separately from the limit above and does not say how many. This counts the Trial Reels Instazap published.';
 
 const SETTING_RULES = {
   timezone: (v) => isValidTimezone(v) || 'Unknown timezone',
@@ -186,7 +186,8 @@ export function registerRoutes(r, ctx) {
   async function quota(force) {
     if (!force && now() - quotaCache.at < 20000 && quotaCache.value) return quotaCache.value;
     const upcoming = db.prepare("SELECT COUNT(*) c FROM posts WHERE status='scheduled'").get().c;
-    const base = { trial: { available: false, note: TRIAL_QUOTA_NOTE }, upcoming, fetchedAt: now() };
+    const last24h = db.prepare("SELECT published_at t FROM posts WHERE kind='trial' AND published_at > ? ORDER BY published_at").all(now() - 86400e3).map((x) => x.t);
+    const base = { trial: { count24h: last24h.length, freesAt: last24h[0] ? last24h[0] + 86400e3 : null, note: TRIAL_QUOTA_NOTE }, upcoming, fetchedAt: now() };
     const meta = getMeta();
     let value;
     if (!meta) value = { ...base, error: 'Not connected' };
