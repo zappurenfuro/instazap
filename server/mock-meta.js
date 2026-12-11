@@ -47,6 +47,7 @@ export function createMockMeta({ token = 'EAAmocktokenmocktokenmocktoken', igId 
       const c = s.containers.get(u.searchParams.get('creation_id'));
       if (!c) return err(res, 400, { message: 'Media ID is not available', code: 24, error_subcode: 2207008, fbtrace_id: 'mock' });
       if (c.polls <= s.processPolls) return err(res, 400, { message: 'The media is not ready for publishing, please wait for a moment', code: 9007, error_subcode: 2207027, fbtrace_id: 'mock' });
+      if (s.publishMode === 'trial-limit') return err(res, 400, { message: 'User is performing too many actions', code: 9, type: 'OAuthException', error_subcode: 2207078, error_user_title: 'Trial reel publish limit exceeded', error_user_msg: "You've reached maximum number of trial reels that is allowed to be published by Content Publishing API.", fbtrace_id: 'mock' });
       if (s.publishMode === 'error') return err(res, 400, { message: 'Application does not have permission for this action', code: 10, type: 'OAuthException', fbtrace_id: 'mock' });
       if (c.published) return err(res, 400, { message: 'Media already published', code: 100, fbtrace_id: 'mock' });
       const first = s.lostPublishes++ === 0;

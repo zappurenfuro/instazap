@@ -14,7 +14,7 @@ import { redact, redactDeep, log } from './redact.js';
 const EDITABLE = ['draft', 'scheduled', 'failed', 'canceled'];
 const CONTENT = ['asset_id', 'cover_asset_id', 'caption', 'kind', 'graduation', 'share_to_feed'];
 const ACTIVE = ['validating', 'converting', 'preparing_upload', 'uploading', 'processing', 'ready_to_publish', 'publishing'];
-const DEFINITIVE = new Set(['auth', 'permission', 'quota', 'restricted', 'format', 'expired']); // Meta answered "no": nothing was published
+const DEFINITIVE = new Set(['auth', 'permission', 'quota', 'trial_quota', 'restricted', 'format', 'expired']); // Meta answered "no": nothing was published
 
 export class UserError extends Error {
   constructor(message, kind = 'user') { super(redact(message)); this.kind = kind; }

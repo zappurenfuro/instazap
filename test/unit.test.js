@@ -96,6 +96,7 @@ test('meta client: bearer header, token never in the URL, refuses foreign hosts'
 test('meta errors are classified and secrets are scrubbed from messages', async () => {
   assert.equal(classify({ code: 190 }), 'auth');
   assert.equal(classify({ code: 9, subcode: 2207042 }), 'quota');
+  assert.equal(classify({ code: 9, subcode: 2207078 }), 'trial_quota');
   assert.equal(classify({ code: 4 }), 'rate_limit');
   assert.equal(classify({ code: 10 }), 'permission');
   assert.equal(classify({ code: 100, subcode: 2207052 }), 'media_fetch');

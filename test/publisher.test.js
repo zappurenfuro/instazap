@@ -245,3 +245,16 @@ test('a container that ends in ERROR is replaced by a fresh one', async () => {
   assert.equal(created, 2); assert.equal(t.meta.state.media.length, 1);
   await t.close();
 });
+
+test('Trial Reel cap: Meta says no once, so no re-sends and no "ambiguous" status', async () => {
+  const { t, mk } = await setup();
+  t.meta.state.publishMode = 'trial-limit';
+  const p = mk({ kind: 'trial', graduation: 'MANUAL' });
+  t.app.publisher.publishNow(p.id);
+  const done = await settle(t, p.id, ['failed']);
+  const e = JSON.parse(done.error);
+  assert.equal(e.kind, 'trial_quota');
+  assert.match(e.message, /maximum number of trial reels/i);
+  assert.equal(publishes(t).length, 1, 'a definitive refusal is not retried');
+  await t.close();
+});
