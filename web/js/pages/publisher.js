@@ -179,7 +179,6 @@ export default async function publisher(ctx) {
         h('div.row', { id: 'convert-progress' }),
         reply?.enabled ? h('details', {}, h('summary', { style: { cursor: 'pointer', color: 'var(--text2)' } }, `Auto-reply campaign${cp.keywords ? ` · ${cp.keywords}` : ''}`),
           h('div.stack', { style: { paddingTop: '12px' } },
-            p.kind === 'trial' ? h('div.callout.warn', {}, icon('alert'), reply.trialNotice) : null,
             field('Trigger keywords', h('input.input', { value: cp.keywords, placeholder: 'BLENDER, blender', disabled: ro, oninput: (e) => { cp.keywords = e.target.value; } }), 'Comma separated. Empty means no campaign. The campaign goes live only after this Reel is published.'),
             field('Public reply (one variation per line)', h('textarea.input', { rows: 2, value: cp.replies, disabled: ro, placeholder: 'Sent you the link, check your DMs', oninput: (e) => { cp.replies = e.target.value; } })),
             field('Direct message', h('textarea.input', { rows: 3, value: cp.dm, disabled: ro, placeholder: 'Here is the file: …', oninput: (e) => { cp.dm = e.target.value; } }), 'Sent as a private reply to the comment. Instagram allows one per comment, within 7 days.'))) : null,

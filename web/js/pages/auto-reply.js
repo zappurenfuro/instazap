@@ -9,7 +9,8 @@ export default async function autoReply(ctx) {
   const sec_ = h('input.input.mono', { type: 'password', autocomplete: 'off', placeholder: 'App secret (verifies webhook signatures)' });
 
   /** `seed` (a saved template) pre-fills a new campaign; an existing campaign `c` wins over it. */
-  function editor(c = {}, seed = null) {
+  function editor(c, seed = null) {
+    c ??= {};
     const s = { ...seed, ...c };
     const f = { name: s.name || '', keywords: (s.keywords || []).join(', '), match: s.match || 'contains', replies: (s.replies || []).join('\n'), dm: s.dm || '', postId: c.postId || '', mediaId: c.mediaId || '' };
     const bind = (k) => (e) => { f[k] = e.target.value; };
