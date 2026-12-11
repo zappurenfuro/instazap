@@ -38,10 +38,30 @@ export default async function analytics(ctx) {
     if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`; // a caption such as =HYPERLINK(...) must not run as a spreadsheet formula
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
+  /** Calendar parts of a moment in the app time zone, so "Tuesday, 18:00" means the user's Tuesday. */
+  const local = (ms) => {
+    if (!ms) return {};
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: data.timezone, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(ms).map((x) => [x.type, x.value]));
+    return { date: `${p.year}-${p.month}-${p.day}`, day: p.weekday, hour: +p.hour };
+  };
+  const pct = (a, b) => (a == null || !b ? null : +((a / b) * 100).toFixed(2));
   function exportCsv() {
     const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
-    const cols = [['Published (UTC)', (r) => iso(r.publishedAt)], ['Type', (r) => (r.kind === 'trial' ? 'Trial Reel' : 'Reel')], ['Caption', (r) => r.caption], ['Link', (r) => r.permalink], ['Media ID', (r) => r.mediaId],
-      ...data.metrics.map((m) => [MS.has(m.key) ? `${m.label} (s)` : m.label, (r) => { const v = r.insights[m.key]?.value; return v == null ? null : MS.has(m.key) ? +(v / 1000).toFixed(2) : v; }]),
+    const v = (r, k) => r.insights[k]?.value ?? null;
+    const rank = new Map(); // 1 = most views; Reels without a views number are left unranked
+    [...data.reels].filter((r) => v(r, 'views') != null).sort((a, b) => v(b, 'views') - v(a, 'views')).forEach((r, i, all) => rank.set(r.mediaId, i && v(r, 'views') === v(all[i - 1], 'views') ? rank.get(all[i - 1].mediaId) : i + 1));
+    const len = (r) => r.asset?.probe?.duration || null; // known only for Reels made in Instazap
+    const hashtags = (r) => [...new Set((r.caption || '').match(/#[\p{L}\p{N}_]+/gu) || [])].join(' ');
+    const cols = [
+      ['Published (UTC)', (r) => iso(r.publishedAt)], ['Published date (local)', (r) => local(r.publishedAt).date], ['Weekday (local)', (r) => local(r.publishedAt).day], ['Hour (local, 0-23)', (r) => local(r.publishedAt).hour],
+      ['Type', (r) => (r.kind === 'trial' ? 'Trial Reel' : 'Reel')], ['Posted from', (r) => (r.source === 'instagram' ? 'Outside Instazap' : 'Instazap')], ['Trial graduation', (r) => (r.kind === 'trial' ? r.graduation : null)],
+      ['Scheduled for (UTC)', (r) => iso(r.scheduledAt)], ['Caption', (r) => r.caption], ['Hashtags', hashtags], ['Link', (r) => r.permalink], ['Media ID', (r) => r.mediaId],
+      ['Video length (s)', (r) => (len(r) ? +len(r).toFixed(1) : null)], ['Resolution', (r) => (r.asset?.probe?.video ? `${r.asset.probe.video.width}x${r.asset.probe.video.height}` : null)], ['File size (MB)', (r) => (r.asset?.size ? +(r.asset.size / 1e6).toFixed(1) : null)],
+      ...data.metrics.map((m) => [MS.has(m.key) ? `${m.label} (s)` : m.label, (r) => { const x = v(r, m.key); return x == null ? null : MS.has(m.key) ? +(x / 1000).toFixed(2) : x; }]),
+      ['Views rank', (r) => rank.get(r.mediaId)], ['Engagement rate % (interactions / reach)', (r) => pct(v(r, 'total_interactions'), v(r, 'reach'))], ['Likes per 100 views', (r) => pct(v(r, 'likes'), v(r, 'views'))],
+      ['Shares per 100 reach', (r) => pct(v(r, 'shares'), v(r, 'reach'))], ['Saves per 100 reach', (r) => pct(v(r, 'saved'), v(r, 'reach'))],
+      ['Avg watch % of length', (r) => pct(v(r, 'ig_reels_avg_watch_time'), len(r) && len(r) * 1000)],
+      ['Auto-reply keywords', (r) => r.campaign?.keywords.join(' ')], ['Comments matched', (r) => r.campaign?.comments], ['Public replies sent', (r) => r.campaign?.replies], ['DMs sent', (r) => r.campaign?.dms], ['Auto-reply failures', (r) => r.campaign?.failed],
       ['Numbers fetched (UTC)', (r) => iso(r.fetchedAt)]];
     const text = [cols.map((c) => csvCell(c[0])), ...sorted().map((r) => cols.map((c) => csvCell(c[1](r))))].map((l) => l.join(',')).join('\r\n');
     const a = h('a', { href: URL.createObjectURL(new Blob(['\uFEFF', text], { type: 'text/csv;charset=utf-8' })), download: `instazap-analytics-${new Date().toISOString().slice(0, 10)}.csv` });

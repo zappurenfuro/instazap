@@ -227,3 +227,17 @@ test('the app warns when the callback URL Meta was given is not the live one, an
   assert.equal((await t.api('GET', '/api/overview')).body.webhookStale, false, 'nothing to warn about while the module is off');
   await t.close();
 });
+
+test('analytics rows carry what the auto-reply campaigns aimed at each Reel did', async () => {
+  const t = await makeApp(); t.connect();
+  for (const id of ['r1', 'r2']) t.meta.state.media.push({ id, caption: id, timestamp: new Date(Date.UTC(2026, 0, 2)).toISOString(), permalink: `https://www.instagram.com/reel/${id}/` });
+  await t.api('POST', '/api/instagram/sync');
+  const c = (await t.api('POST', '/api/autoreply/campaigns', { name: 'g', keywords: ['BLENDER', 'file'], replies: ['hi'], mediaId: 'r1' })).body.campaign;
+  await t.api('POST', '/api/autoreply/campaigns', { name: 'every', keywords: ['ALL'], replies: ['hi'] }); // not tied to a Reel
+  const log = t.app.db.prepare('INSERT INTO reply_log(ts,campaign_id,comment_id,commenter,comment_text,reply_status,dm_status) VALUES(?,?,?,?,?,?,?)');
+  log.run(1, c.id, 'a', 'u', 'x', 'sent', 'sent'); log.run(2, c.id, 'b', 'u', 'x', 'sent', 'failed'); log.run(3, c.id, 'c', 'u', 'x', 'skipped', 'skipped');
+  const reels = (await t.api('GET', '/api/analytics')).body.reels;
+  assert.deepEqual(reels.find((r) => r.mediaId === 'r1').campaign, { keywords: ['BLENDER', 'file'], comments: 3, replies: 2, dms: 1, failed: 1 });
+  assert.equal(reels.find((r) => r.mediaId === 'r2').campaign, null);
+  await t.close();
+});

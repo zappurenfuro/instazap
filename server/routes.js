@@ -393,10 +393,17 @@ export function registerRoutes(r, ctx) {
     } catch (e) { job.error = explain(e); log('error', 'analytics refresh failed', e); }
     job.running = false; job.finishedAt = now();
   }
+  /** What the auto-reply campaigns aimed at this Reel did. A campaign for "every post" is not counted, it is not tied to one Reel. */
+  const campaignStats = (mediaId) => {
+    const cs = db.prepare('SELECT id, keywords FROM campaigns WHERE media_id=?').all(mediaId);
+    if (!cs.length) return null;
+    const q = db.prepare(`SELECT COUNT(*) comments, SUM(reply_status='sent') replies, SUM(dm_status='sent') dms, SUM(reply_status='failed' OR dm_status='failed') failed FROM reply_log WHERE campaign_id IN (${cs.map(() => '?').join(',')})`).get(...cs.map((c) => c.id));
+    return { keywords: [...new Set(cs.flatMap((c) => JSON.parse(c.keywords)))], comments: q.comments, replies: q.replies || 0, dms: q.dms || 0, failed: q.failed || 0 };
+  };
   r.get('/api/analytics', () => {
     const reels = reelRows(500).map((p) => {
       const insights = readInsights(db, p.mediaId);
-      return { ...p, insights, fetchedAt: Math.max(0, ...Object.values(insights).map((i) => i.at || 0)) || null };
+      return { ...p, insights, campaign: campaignStats(p.mediaId), fetchedAt: Math.max(0, ...Object.values(insights).map((i) => i.at || 0)) || null };
     });
     return {
       metrics: METRICS.map(([key, label]) => ({ key, label })),

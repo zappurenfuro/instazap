@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Analytics CSV export now includes local weekday/hour, hashtags, trial graduation, scheduled time, video length/resolution/size, engagement and per-view ratios, watch completion, views rank and auto-reply campaign results.
+
 ## 1.1.2
 
 - Auto-Reply: campaigns on Trial Reels show as Active (comments on them were confirmed to work), instead of "Armed, unverified".

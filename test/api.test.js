@@ -165,6 +165,8 @@ test('analytics: permission errors are explained, never shown as zero; analytics
   await t.api('POST', '/api/analytics/refresh', {});
   const a = await refreshed(t);
   assert.equal(a.body.refresh.permissionDenied, true); assert.match(a.body.help.needed, /instagram_manage_insights/);
+  const r0 = a.body.reels[0]; // the CSV export reads these for Reels made here
+  assert.ok(r0.asset.probe.duration > 0 && r0.asset.probe.video.width > 0 && r0.asset.size > 0 && r0.graduation && r0.scheduledAt !== undefined);
   assert.equal(a.body.reels[0].insights.views.error, 'permission'); assert.equal(a.body.reels[0].insights.views.value, null);
   t.meta.state.insightsPermission = true;
   await t.api('POST', '/api/analytics/refresh', {});
