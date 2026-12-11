@@ -10,7 +10,6 @@ import { UserError } from './publisher.js';
 import { sendFile } from './public.js';
 import { log, redact } from './redact.js';
 import { distribute, fromLocalInput, isValidTimezone, toLocalInput } from './tz.js';
-import { TRIAL_NOTICE } from './autoreply.js';
 import { typeLabel } from './igsync.js';
 
 const PUBLISH_PERMS = [['instagram_basic', 'instagram_business_basic'], ['instagram_content_publish', 'instagram_business_content_publish']];
@@ -206,7 +205,7 @@ export function registerRoutes(r, ctx) {
       connection: connection(), imported: db.prepare('SELECT COUNT(*) c FROM ig_media').get().c, dataDir: ctx.profiles.rootDir, counts, next, active, recent, quota: await quota(false), timezone: tz(),
       liveConfirmed: !!settings.get('live_confirmed_at'), trialVerify: settings.get('trial_verify'),
       tunnel: { ...tunnel.state, lines: undefined }, tools: toolInfo(), schedulerLastTick: ctx.state.lastTick,
-      autoreplyEnabled: autoreply.enabled(), startedAt: ctx.startedAt, theme: settings.get('theme'),
+      autoreplyEnabled: autoreply.enabled(), webhookStale: webhookStale(), startedAt: ctx.startedAt, theme: settings.get('theme'),
     };
   });
 
@@ -423,12 +422,15 @@ export function registerRoutes(r, ctx) {
   });
 
   // ---------- auto-reply (optional module) ----------
+  const webhookUrl = () => (tunnel.state.url ? `${tunnel.state.url}/webhook` : null);
+  /** Meta keeps sending comments to the address it was given. A quick tunnel gets a new one every launch, so a changed address means Meta is out of date. */
+  const webhookStale = () => autoreply.enabled() && !!webhookUrl() && settings.get('webhook_url_confirmed') !== webhookUrl();
   const replyView = () => ({
     enabled: autoreply.enabled(), ready: autoreply.ready(), hasToken: !!(secrets.get('reply_token') || secrets.get('publish_token')), hasOwnToken: !!secrets.get('reply_token'), hasAppSecret: !!secrets.get('app_secret'),
     usingConnected: !secrets.get('reply_token') && !!secrets.get('publish_token'), connected: { username: settings.get('ig_username'), igUserId: settings.get('ig_user_id') },
     igUserId: settings.get('autoreply_ig_user_id') || settings.get('ig_user_id'), version: settings.get('autoreply_api_version'), maxPerHour: settings.get('autoreply_max_per_hour'),
-    verifyToken: autoreply.verifyToken(), webhookUrl: tunnel.state.url ? `${tunnel.state.url}/webhook` : null, tunnelProvider: settings.get('tunnel_provider'),
-    trialNotice: TRIAL_NOTICE,
+    verifyToken: autoreply.verifyToken(), webhookUrl: webhookUrl(), tunnelProvider: settings.get('tunnel_provider'),
+    webhookStale: webhookStale(), webhookConfirmed: !!settings.get('webhook_url_confirmed'),
   });
   r.get('/api/autoreply', () => replyView());
   r.put('/api/autoreply', async ({ req }) => {
@@ -447,10 +449,17 @@ export function registerRoutes(r, ctx) {
     try { const a = await ctx.getReplyMeta().account(settings.get('autoreply_ig_user_id') || settings.get('ig_user_id')); return { ok: true, username: a.username }; }
     catch (e) { return { ok: false, error: e instanceof MetaError ? explain(e) : redact(e.message) }; }
   });
-  const postFor = (c) => (c.postId ? publisher.get(c.postId) : null);
-  r.get('/api/autoreply/campaigns', () => ({ campaigns: autoreply.list().map((c) => ({ ...c, status: autoreply.status(c, postFor(c)) })) }));
+  r.post('/api/autoreply/webhook-confirmed', () => { // "I have entered this callback URL in Meta"
+    if (!webhookUrl()) throw new UserError('There is no callback URL yet. Start the tunnel first.');
+    settings.set('webhook_url_confirmed', webhookUrl());
+    return replyView();
+  });
+  r.get('/api/autoreply/campaigns', () => ({ campaigns: autoreply.list().map((c) => ({ ...c, status: autoreply.status(c) })) }));
   r.post('/api/autoreply/campaigns', async ({ req }) => { try { return { campaign: autoreply.save(await readJson(req)) }; } catch (e) { throw new UserError(e.message); } });
   r.delete('/api/autoreply/campaigns/:id', ({ params }) => { autoreply.remove(params.id); return { ok: true }; });
+  r.get('/api/autoreply/templates', () => ({ templates: autoreply.templates() }));
+  r.post('/api/autoreply/templates', async ({ req }) => { try { return { template: autoreply.saveTemplate(await readJson(req)) }; } catch (e) { throw new UserError(e.message); } });
+  r.delete('/api/autoreply/templates/:id', ({ params }) => { autoreply.removeTemplate(params.id); return { ok: true }; });
   r.get('/api/autoreply/log', () => ({ log: autoreply.logRows(100) }));
 
   // Campaign attached while composing a post: created disabled-until-published by linking post_id.

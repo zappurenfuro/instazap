@@ -46,10 +46,11 @@ async function addFile(app, file, kind) {
   try { return await app.assets.ingest(target, path.basename(file), kind); } catch (e) { fs.rmSync(target, { force: true }); fail(`${path.basename(file)}: ${e.message}`); }
 }
 
-/** Copy a campaign's replies/DM (looked up by name or id) and give it new keywords and a target. */
+/** Copy the replies/DM of a saved template or an existing campaign (by name or id) and give it new keywords and a target. */
 function saveCampaign(app, v, target, say) {
-  const like = v.like && app.autoreply.list().find((c) => c.id === v.like || c.name.toLowerCase() === v.like.toLowerCase());
-  if (v.like && !like) fail(`No campaign named "${v.like}". Existing: ${app.autoreply.list().map((c) => c.name).join(', ') || 'none'}`);
+  const pool = [...app.autoreply.templates(), ...app.autoreply.list()]; // templates first: they are what you saved on purpose
+  const like = v.like && pool.find((c) => c.id === v.like || c.name.toLowerCase() === v.like.toLowerCase());
+  if (v.like && !like) fail(`No template or campaign named "${v.like}". Existing: ${[...new Set(pool.map((c) => c.name))].join(', ') || 'none'}`);
   const keywords = (v.keywords || '').split(',').map((s) => s.trim()).filter(Boolean);
   if (!keywords.length) fail('--keywords is required for a campaign');
   const c = app.autoreply.save({

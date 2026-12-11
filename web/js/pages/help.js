@@ -66,7 +66,7 @@ export default async function help(ctx) {
         ['Register the webhook in Meta', h('p', {}, 'In your Meta app, Instagram product > Webhooks > Configure. Paste the Callback URL and Verify token shown in Auto-Reply, save, and subscribe to ', code('comments'), ' (and ', code('messages'), ' for DMs). ', link(DOCS.hooks, 'Meta’s webhook guide'), '.')],
         ['Create a campaign', 'Pick keywords, the reply text and which post it applies to: every post, a post made here, or any post that already exists on your account (they are listed after the first sync).'],
       ]),
-      note('warn', 'Meta’s documents say webhooks for other people’s comments require the app to be Live, and do not say whether Trial Reels send comment notifications at all. Test with a comment from a second account before relying on a campaign.'),
+      note('warn', 'Meta’s documents say webhooks for other people’s comments require the app to be Live, and do not say whether Trial Reels send comment notifications at all. In practice comments on Trial Reels have arrived, but test with a comment from a second account after any change. If Auto-Reply shows a warning about the callback URL, Meta still has an old address: paste the new one in the Meta dashboard and press the confirm button.'),
     ]],
     ['accounts', 'More than one account', () => [
       h('p', {}, 'Click your @username at the top left and choose Add another account. You get a completely fresh setup, with its own token, drafts, history and campaigns, and nothing is shared with the account you leave. Switch back any time from the same menu.'),

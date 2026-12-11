@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS campaigns(
   reply_texts TEXT NOT NULL DEFAULT '[]', dm_text TEXT NOT NULL DEFAULT '',
   enabled INTEGER NOT NULL DEFAULT 1, post_id TEXT, media_id TEXT, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS campaigns_post ON campaigns(post_id);
+CREATE TABLE IF NOT EXISTS campaign_templates(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, keywords TEXT NOT NULL, match_mode TEXT NOT NULL DEFAULT 'contains',
+  reply_texts TEXT NOT NULL DEFAULT '[]', dm_text TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS reply_log(
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, campaign_id TEXT, comment_id TEXT UNIQUE,
   commenter TEXT, comment_text TEXT, reply_status TEXT, dm_status TEXT, error TEXT);
@@ -95,6 +98,7 @@ export const DEFAULTS = {
   tunnel_provider: 'cloudflared', // cloudflared | ngrok | manual
   public_base_url: '', // manual provider
   autostart_tunnel: false,
+  webhook_url_confirmed: '', // callback URL the user last said they had entered in Meta; a different live URL means Meta is out of date
   live_confirmed_at: 0,
   ig_synced_at: 0, // last time the account's existing posts were pulled in
   ig_full_at: 0, // last complete walk of the account (refreshes the expiring thumbnail links)

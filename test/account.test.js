@@ -191,3 +191,39 @@ test('analytics refresh runs in the background, reports progress, honours the ne
   assert.ok(t.meta.state.requests.length - before <= 3);
   await t.close();
 });
+
+test('campaign templates: save, update by name, start a campaign from one, delete; the CLI can copy from a template', async () => {
+  const t = await makeApp(); t.connect();
+  const body = { name: 'Blender giveaway', keywords: ['BLENDER', ' file '], match: 'exact', replies: ['hi {username}', ' '], dm: 'the file' };
+  const a = (await t.api('POST', '/api/autoreply/templates', body)).body.template;
+  assert.deepEqual([a.keywords, a.replies, a.match, a.dm], [['BLENDER', 'file'], ['hi {username}'], 'exact', 'the file']);
+  const b = (await t.api('POST', '/api/autoreply/templates', { ...body, name: 'blender GIVEAWAY', dm: 'v2' })).body.template;
+  assert.equal(b.id, a.id, 'the same name updates instead of duplicating');
+  assert.equal((await t.api('GET', '/api/autoreply/templates')).body.templates.length, 1);
+  assert.equal((await t.api('POST', '/api/autoreply/templates', { keywords: [], replies: [] })).status, 400);
+  assert.equal((await t.api('GET', '/api/autoreply/campaigns')).body.campaigns.length, 0, 'a template is not a campaign');
+  const { cli } = await import('./cli-helper.js');
+  await cli(t, ['campaign', '--keywords', 'NEW', '--like', 'Blender Giveaway', '--media', 'm1']);
+  const c = t.app.autoreply.list()[0];
+  assert.deepEqual([c.keywords, c.replies, c.dm, c.match, c.mediaId], [['NEW'], ['hi {username}'], 'v2', 'exact', 'm1']);
+  assert.equal((await t.api('DELETE', `/api/autoreply/templates/${a.id}`)).status, 200);
+  assert.equal((await t.api('GET', '/api/autoreply/templates')).body.templates.length, 0);
+  await t.close();
+});
+
+test('the app warns when the callback URL Meta was given is not the live one, and stops once confirmed', async () => {
+  const t = await makeApp(); t.connect();
+  await t.api('PUT', '/api/autoreply', { enabled: true });
+  assert.equal((await t.api('POST', '/api/autoreply/webhook-confirmed')).status, 400, 'no tunnel yet, nothing to confirm');
+  await t.api('POST', '/api/tunnel/start');
+  let r = (await t.api('GET', '/api/autoreply')).body;
+  assert.equal(r.webhookStale, true); assert.equal(r.webhookConfirmed, false); assert.equal((await t.api('GET', '/api/overview')).body.webhookStale, true);
+  r = (await t.api('POST', '/api/autoreply/webhook-confirmed')).body;
+  assert.equal(r.webhookStale, false); assert.equal((await t.api('GET', '/api/overview')).body.webhookStale, false);
+  t.app.settings.set('webhook_url_confirmed', 'https://old-tunnel.trycloudflare.com/webhook'); // the tunnel came back on a new address
+  r = (await t.api('GET', '/api/autoreply')).body;
+  assert.equal(r.webhookStale, true); assert.equal(r.webhookConfirmed, true);
+  await t.api('PUT', '/api/autoreply', { enabled: false });
+  assert.equal((await t.api('GET', '/api/overview')).body.webhookStale, false, 'nothing to warn about while the module is off');
+  await t.close();
+});

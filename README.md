@@ -70,7 +70,9 @@ Install `cloudflared` (or ngrok) yourself; Instazap does not touch an existing t
 Off by default. When off, `/webhook` does not exist and nothing is changed on Meta's side, so your other host keeps working. Turn it on in **Auto-Reply**, add your Meta app secret (the account and token come from Settings; you can save a separate reply token if you want the two kept independent), and point the Meta webhook `comments` field at the callback URL shown there. Campaigns match keywords and send a public reply and a private-reply DM (one per comment, within 7 days).
 
 - A Cloudflare quick-tunnel URL changes on every launch, so Meta would need updating each time. Use ngrok with a static domain or your own domain for a stable callback.
-- Meta's documentation says nothing about comments, webhooks or private replies for Trial Reels. Campaigns attached to a Trial Reel are shown as "armed, unverified".
+- Meta's documentation says nothing about comments, webhooks or private replies for Trial Reels, but comment campaigns on Trial Reels have been seen working in practice, so they show as Active like any other. Still send yourself a test comment after changing the setup.
+- Instazap cannot see what Meta has saved, so after you enter the callback URL there press **I updated it in Meta**. When the live URL later differs (a new quick tunnel address after a restart), Auto-Reply shows a warning and the sidebar item gets a dot until you update Meta and confirm again.
+- **Templates**: in New campaign choose **Save as template**; later start a campaign from it (or from the Templates list) instead of retyping the keywords and replies. `--like` in the command line also accepts a template name.
 - Only one callback URL per Meta app object exists, so switching between hosts means changing it in the Meta dashboard. Instazap never edits your subscriptions.
 
 ## Automation (command line)
@@ -94,7 +96,7 @@ Running `post` with `--now` or `--at` counts as the one-time live-publish confir
 
 ## Analytics
 
-Covers Reels published here and Reels that already existed on the account. It shows when the numbers were last fetched. Refresh from Instagram runs on the server one Reel at a time, so each Reel's numbers appear as they arrive and it carries on if you leave the page; Settings > Analytics can limit it to the newest N Reels (off by default). Click a Reel for a popup with all its numbers and a refresh for just that Reel. Uses official insights (`views`, `reach`, `likes`, `comments`, `shares`, `saved`, `total_interactions`, average watch time). It needs the `instagram_manage_insights` permission; if the token lacks it, the page shows the exact steps instead of zeros. Meta does not document insights for Trial Reels.
+Covers Reels published here and Reels that already existed on the account. It shows when the numbers were last fetched. Refresh from Instagram runs on the server one Reel at a time, so each Reel's numbers appear as they arrive and it carries on if you leave the page; Settings > Analytics can limit it to the newest N Reels (off by default). Click a Reel for a popup with all its numbers and a refresh for just that Reel. Click a column heading (Views, Reach, Reposts, ...) to sort by it; Reels without that number always stay at the bottom. **Export CSV** saves the table as shown, in the current sort order. Uses official insights (`views`, `reach`, `likes`, `comments`, `shares`, `saved`, `total_interactions`, average watch time). It needs the `instagram_manage_insights` permission; if the token lacks it, the page shows the exact steps instead of zeros. Meta does not document insights for Trial Reels.
 
 ## Safety
 

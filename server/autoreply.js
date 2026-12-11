@@ -6,10 +6,6 @@ import crypto from 'node:crypto';
 import { MetaError, explain, withRetry } from './meta.js';
 import { log, redact } from './redact.js';
 
-export const TRIAL_NOTICE =
-  "Meta's documentation does not say whether comment webhooks or private replies are delivered for Trial Reels (they are shown mainly to non-followers). " +
-  'Campaigns on a Trial Reel are armed but UNVERIFIED: test with a comment before relying on them.';
-
 const eq = (a, b) => {
   const x = Buffer.from(String(a)), y = Buffer.from(String(b));
   return x.length === y.length && crypto.timingSafeEqual(x, y);
@@ -57,13 +53,30 @@ export function createAutoReply({ db, settings, secrets, getReplyMeta, now = Dat
     return rowToCampaign(db.prepare('SELECT * FROM campaigns WHERE id=?').get(id));
   }
   const remove = (id) => db.prepare('DELETE FROM campaigns WHERE id=?').run(id);
+
+  // ----- templates: a campaign's wording without the post it belongs to, so the same giveaway is typed once -----
+  const rowToTemplate = (r) => ({ id: r.id, name: r.name, keywords: JSON.parse(r.keywords), match: r.match_mode, replies: JSON.parse(r.reply_texts), dm: r.dm_text });
+  const templates = () => db.prepare('SELECT * FROM campaign_templates ORDER BY name COLLATE NOCASE').all().map(rowToTemplate);
+  function saveTemplate(t) {
+    const keywords = (t.keywords || []).map((k) => k.trim()).filter(Boolean);
+    const replies = (t.replies || []).map((r) => r.trim()).filter(Boolean);
+    const name = (t.name || '').trim() || keywords[0];
+    if (!name) throw new Error('Give the template a name or at least one keyword.');
+    if ((t.dm || '').length > 1000) throw new Error('DM text is limited to 1000 characters.');
+    const dup = db.prepare('SELECT id FROM campaign_templates WHERE name=? COLLATE NOCASE').get(name); // saving under an existing name updates it
+    const id = t.id || dup?.id || crypto.randomUUID();
+    db.prepare(`INSERT INTO campaign_templates(id,name,keywords,match_mode,reply_texts,dm_text,created_at) VALUES(?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET name=excluded.name, keywords=excluded.keywords, match_mode=excluded.match_mode, reply_texts=excluded.reply_texts, dm_text=excluded.dm_text`)
+      .run(id, name, JSON.stringify(keywords), t.match === 'exact' ? 'exact' : 'contains', JSON.stringify(replies), (t.dm || '').trim(), now());
+    return rowToTemplate(db.prepare('SELECT * FROM campaign_templates WHERE id=?').get(id));
+  }
+  const removeTemplate = (id) => db.prepare('DELETE FROM campaign_templates WHERE id=?').run(id);
   /** A campaign created alongside a post becomes live once Instagram returns the media id. */
   const linkPublished = (post) => db.prepare('UPDATE campaigns SET media_id=? WHERE post_id=? AND media_id IS NULL').run(post.media_id, post.id);
-  const status = (c, post) => {
+  const status = (c) => {
     if (!enabled()) return { state: 'module_off', text: 'Auto-reply module is off' };
     if (!c.enabled) return { state: 'paused', text: 'Paused' };
     if (c.postId && !c.mediaId) return { state: 'pending', text: 'Waiting for the Reel to be published' };
-    if (post?.kind === 'trial') return { state: 'unverified', text: TRIAL_NOTICE };
     return { state: 'active', text: 'Active' };
   };
 
@@ -133,5 +146,5 @@ export function createAutoReply({ db, settings, secrets, getReplyMeta, now = Dat
   }
 
   const logRows = (limit = 100) => db.prepare('SELECT * FROM reply_log ORDER BY id DESC LIMIT ?').all(limit);
-  return { list, save, remove, linkPublished, status, webhook, verifyToken, processPayload, logRows, enabled, ready };
+  return { list, save, remove, templates, saveTemplate, removeTemplate, linkPublished, status, webhook, verifyToken, processPayload, logRows, enabled, ready };
 }

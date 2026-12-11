@@ -2,10 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { run } from '../server/cli.js';
+import { cli } from './cli-helper.js';
 import { makeApp, makeFixtures, settle } from './helpers.js';
-
-const cli = (t, args, opts = {}) => { const out = []; return run(args, { dataDir: t.dataDir, say: (l) => out.push(l), port: 1, ...opts }).then((r) => ({ r, out })); };
 
 test('cli: a post scheduled with --now is published by the running app, with a copied campaign attached', async () => {
   const t = await makeApp(); t.connect();

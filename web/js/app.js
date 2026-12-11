@@ -52,6 +52,7 @@ function drawNav() {
   const { id } = parseHash();
   const s = state.summary;
   const counts = { drafts: s?.counts?.draft, publisher: null, planner: s?.counts?.scheduled };
+  const stale = !!s?.webhookStale; // Meta still has an old callback URL
   const conn = s?.connection;
   $('side').replaceChildren(
     h('div.brand', {}, icon('brand'), h('span', {}, 'Instazap')),
@@ -60,7 +61,7 @@ function drawNav() {
       h('div.trunc.grow', {}, h('b.trunc', {}, conn?.connected ? `@${conn.username}` : 'Not connected'), h('span.sm.muted', {}, conn?.connected ? `Graph ${conn.version}` : 'Open Settings to connect')), icon('down')),
     h('nav.nav', { 'aria-label': 'Main' }, PAGES.map(([pid, label, ic]) => [
       pid === 'settings' ? h('div.gap') : null,
-      h('a', { href: `#/${pid}`, 'aria-current': pid === id ? 'page' : null }, icon(ic), h('span.lbl', {}, label), counts[pid] ? h('span.count', {}, counts[pid]) : null),
+      h('a', { href: `#/${pid}`, 'aria-current': pid === id ? 'page' : null }, icon(ic), h('span.lbl', {}, label), counts[pid] ? h('span.count', {}, counts[pid]) : null, pid === 'auto-reply' && stale ? h('span.dot.warn.nav-dot', { role: 'img', 'aria-label': 'Meta callback URL is out of date', 'data-tip': 'Meta callback URL is out of date' }) : null),
     ])),
     h('div.side-foot', {},
       h('div.row', {}, h('span.dot' + (s && Date.now() - s.schedulerLastTick < 60000 ? '.on' : '')), h('span.sm.t2', {}, 'Scheduler')),
@@ -109,7 +110,7 @@ export async function refreshSummary() {
 // ---------- keyboard ----------
 let chord = 0;
 document.addEventListener('keydown', (e) => {
-  if (e.target.closest('input,textarea,select,[contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest('input,textarea,select,[contenteditable]') || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.scrim')) return; // not while a dialog is open
   if (e.key === '?') { showHelp(); return; }
   if (e.key === 'g') { chord = Date.now(); return; }
   if (chord && Date.now() - chord < 1200) {
@@ -126,4 +127,5 @@ if (location.search) history.replaceState(null, '', location.pathname + location
 addEventListener('hashchange', route);
 addEventListener('unhandledrejection', (e) => { if (e.reason?.name === 'ApiError') { fail(e.reason); e.preventDefault(); } });
 await refreshSummary();
+setInterval(() => { if (!document.hidden) refreshSummary(); }, 60000); // keeps the sidebar counts and the callback-URL warning current
 route();

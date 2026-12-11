@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Auto-Reply: campaigns on Trial Reels show as Active (comments on them were confirmed to work), instead of "Armed, unverified".
+- Auto-Reply: warns, on the page and with a dot in the sidebar, when the live callback URL is not the one you last confirmed in Meta, which is what happens after every restart with a quick tunnel.
+- Auto-Reply: campaign templates. Save the wording once, start new campaigns from it. The command line's `--like` accepts templates too.
+- Analytics: a Reposts column, sortable columns (click a heading) and Export CSV.
+- Fix: pressing `?` repeatedly opened one shortcuts dialog per press; shortcuts are now ignored while any dialog is open.
+
 ## 1.1.1
 
 - Analytics refresh runs in the background on the server: rows update as each Reel is fetched, it continues when you open another page, and stops early if Instagram refuses (token, permission, rate limit). Optional "only refresh the newest N Reels" setting, off by default.

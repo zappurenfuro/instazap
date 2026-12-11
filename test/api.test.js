@@ -215,7 +215,7 @@ test('auto-reply: handshake, signature check, keyword campaign, dedupe, own-comm
   await t.close();
 });
 
-test('campaign attached to a post goes live only after Meta confirms the media id; Trial Reels are flagged unverified', async () => {
+test('campaign attached to a post goes live only after Meta confirms the media id; a Trial Reel campaign is simply active', async () => {
   const t = await makeApp(); t.connect(); t.app.settings.set('live_confirmed_at', Date.now());
   await t.api('PUT', '/api/autoreply', { enabled: true, replyToken: t.meta.state.token, appSecret: 's', igUserId: t.meta.state.igId });
   const up = await rawUpload(t, makeFixtures().good);
@@ -226,7 +226,7 @@ test('campaign attached to a post goes live only after Meta confirms the media i
   t.app.publisher.publishNow(p.id); const done = await settle(t, p.id, ['published']);
   c = (await t.api('GET', '/api/autoreply/campaigns')).body.campaigns[0];
   assert.equal(c.mediaId, done.media_id);
-  assert.equal(c.status.state, 'unverified'); assert.match(c.status.text, /Trial Reels/);
+  assert.equal(c.status.state, 'active'); // comments on Trial Reels are confirmed to work, so no special status
   await t.close();
 });
 
