@@ -6,6 +6,7 @@ export const METRICS = [
   ['views', 'Views'], ['reach', 'Reach'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'],
   ['saved', 'Saves'], ['reposts', 'Reposts'], ['total_interactions', 'Interactions'],
   ['ig_reels_avg_watch_time', 'Avg watch time'], ['ig_reels_video_view_total_time', 'Total watch time'],
+  ['reels_skip_rate', 'Skip rate'], // share of views that left in the first 3 s; Meta marks it estimated and in development
 ];
 
 export const PERMISSION_HELP = {

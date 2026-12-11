@@ -68,7 +68,7 @@ export function createApp({
   });
 
   const jobs = new Map();
-  const state = { lastTick: 0, syncing: false };
+  const state = { lastTick: 0, syncing: false, followerTried: 0 };
   /** Pull the account's existing posts so they show up here too. Never throws; the result is recorded for the UI. */
   const syncInstagram = async ({ full = false } = {}) => {
     const meta = getMeta();
@@ -83,7 +83,7 @@ export function createApp({
 
   // ---------- admin server ----------
   const router = createRouter();
-  const ctx = { db, settings, profiles, onSwitchProfile, syncInstagram, secrets, assets, dirs, tunnel, publisher, autoreply, getMeta, getReplyMeta, media, jobs, state, now, publicPort, adminPort, mockMetaUrl, fetchImpl, metaOpts, startedAt };
+  const ctx = { db, settings, profiles, onSwitchProfile, syncInstagram, snapshotFollowers, secrets, assets, dirs, tunnel, publisher, autoreply, getMeta, getReplyMeta, media, jobs, state, now, publicPort, adminPort, mockMetaUrl, fetchImpl, metaOpts, startedAt };
   registerRoutes(router, ctx);
 
   const adminServer = http.createServer(async (req, res) => {
@@ -125,8 +125,17 @@ export function createApp({
 
   let timer = null;
   const SYNC_EVERY_MS = 6 * 3600e3;
+  /** One follower-count reading, at most every `minGapMs`; a failed attempt is not retried for 10 minutes so a bad token does not hit Instagram every tick. */
+  async function snapshotFollowers({ minGapMs = SYNC_EVERY_MS } = {}) {
+    const meta = getMeta();
+    if (!meta || now() - state.followerTried < 600e3 || now() - (db.prepare('SELECT MAX(ts) t FROM follower_log').get().t || 0) < minGapMs) return;
+    state.followerTried = now();
+    const r = await meta.followers();
+    if (Number.isInteger(r.followers_count)) db.prepare('INSERT OR REPLACE INTO follower_log(ts,followers) VALUES(?,?)').run(now(), r.followers_count);
+  }
   const tick = () => {
     state.lastTick = now();
+    snapshotFollowers().catch((e) => log('error', 'follower count failed', e));
     try { publisher.tick(); db.prepare('DELETE FROM media_links WHERE revoked=1 OR expires_at<?').run(now()); } catch (e) { log('error', 'tick failed', e); }
     // The first sync, and one a day after that, walk the whole account: Instagram's picture links expire, so older posts need refreshing too.
     if (getMeta() && now() - (settings.get('ig_synced_at') || 0) > SYNC_EVERY_MS) syncInstagram({ full: now() - (settings.get('ig_full_at') || 0) > 24 * 3600e3 }).catch((e) => { settings.set('ig_synced_at', now()); log('error', 'instagram sync failed', e); });

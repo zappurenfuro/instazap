@@ -227,3 +227,41 @@ test('the app warns when the callback URL Meta was given is not the live one, an
   assert.equal((await t.api('GET', '/api/overview')).body.webhookStale, false, 'nothing to warn about while the module is off');
   await t.close();
 });
+
+test('analytics rows carry what the auto-reply campaigns aimed at each Reel did', async () => {
+  const t = await makeApp(); t.connect();
+  for (const id of ['r1', 'r2']) t.meta.state.media.push({ id, caption: id, timestamp: new Date(Date.UTC(2026, 0, 2)).toISOString(), permalink: `https://www.instagram.com/reel/${id}/` });
+  await t.api('POST', '/api/instagram/sync');
+  const c = (await t.api('POST', '/api/autoreply/campaigns', { name: 'g', keywords: ['BLENDER', 'file'], replies: ['hi'], mediaId: 'r1' })).body.campaign;
+  await t.api('POST', '/api/autoreply/campaigns', { name: 'every', keywords: ['ALL'], replies: ['hi'] }); // not tied to a Reel
+  const log = t.app.db.prepare('INSERT INTO reply_log(ts,campaign_id,comment_id,commenter,comment_text,reply_status,dm_status) VALUES(?,?,?,?,?,?,?)');
+  log.run(1, c.id, 'a', 'u', 'x', 'sent', 'sent'); log.run(2, c.id, 'b', 'u', 'x', 'sent', 'failed'); log.run(3, c.id, 'c', 'u', 'x', 'skipped', 'skipped');
+  const reels = (await t.api('GET', '/api/analytics')).body.reels;
+  assert.deepEqual(reels.find((r) => r.mediaId === 'r1').campaign, { keywords: ['BLENDER', 'file'], comments: 3, replies: 2, dms: 1, failed: 1 });
+  assert.equal(reels.find((r) => r.mediaId === 'r2').campaign, null);
+  await t.close();
+});
+
+test('follower readings: taken on refresh, matched to each Reel as before/24 h/7 d, cleared on disconnect; skip rate is a metric', async () => {
+  const t = await makeApp(); t.connect();
+  const day = 864e5, h = 36e5, base = Date.now() - 10 * day;
+  const iso = (ms) => new Date(ms).toISOString();
+  for (const [id, at] of [['a', base], ['b', base + day], ['c', base + 2 * day]]) t.meta.state.media.push({ id, caption: id, timestamp: iso(at), permalink: `https://www.instagram.com/reel/${id}/` });
+  await t.api('POST', '/api/instagram/sync');
+  t.meta.state.followers = 1234;
+  const done = () => waitFor(async () => { const a = await t.api('GET', '/api/analytics'); return a.body.refresh.finishedAt ? a.body : null; });
+  await t.api('POST', '/api/analytics/refresh', {}); let a = await done();
+  assert.equal(a.followerNow.count, 1234); assert.equal(a.followerNow.readings, 1);
+  assert.ok(a.metrics.some((m) => m.key === 'reels_skip_rate'));
+  t.app.db.exec('DELETE FROM follower_log');
+  const put = t.app.db.prepare('INSERT INTO follower_log(ts,followers) VALUES(?,?)');
+  // reel a: reading 2 h before, then +24 h and +7 d; reel b: only a reading 20 h before (too old to be a baseline); reel c: nothing around it
+  put.run(base - 2 * h, 1000); put.run(base + 25 * h, 1012); put.run(base + 7 * day + h, 1050); put.run(base + day - 20 * h, 1001);
+  a = (await t.api('GET', '/api/analytics')).body;
+  const by = (id) => a.reels.find((r) => r.mediaId === id).followers;
+  assert.deepEqual(by('a'), { before: 1000, gain24h: 12, gain7d: 50 });
+  assert.equal(by('b'), null); assert.equal(by('c'), null);
+  await t.api('POST', '/api/connection/disconnect');
+  assert.equal(t.app.db.prepare('SELECT COUNT(*) c FROM follower_log').get().c, 0);
+  await t.close();
+});

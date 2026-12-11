@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Analytics: skip rate metric for Reels, and an account follower history (a reading every 6 hours) shown per Reel as followers when posted / +24 h / +7 d, also in the CSV. The change is account-wide, not attributed to the Reel.
+- Analytics CSV export now includes local weekday/hour, hashtags, trial graduation, scheduled time, video length/resolution/size, engagement and per-view ratios, watch completion, views rank and auto-reply campaign results.
+
 ## 1.1.2
 
 - Auto-Reply: campaigns on Trial Reels show as Active (comments on them were confirmed to work), instead of "Armed, unverified".

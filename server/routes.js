@@ -177,7 +177,7 @@ export function registerRoutes(r, ctx) {
   r.post('/api/connection/disconnect', () => {
     secrets.delete('publish_token');
     for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info', 'ig_synced_at', 'ig_full_at']) settings.reset(k);
-    db.exec('DELETE FROM ig_media'); // they belong to the account that was just disconnected
+    db.exec('DELETE FROM ig_media; DELETE FROM follower_log;'); // they belong to the account that was just disconnected
     return connection();
   });
 
@@ -383,6 +383,7 @@ export function registerRoutes(r, ctx) {
   async function refreshAll(meta) {
     const rows = reelRows(settings.get('analytics_limit_enabled') ? settings.get('analytics_limit') : 1000);
     Object.assign(job, { running: true, total: rows.length, done: 0, startedAt: now(), finishedAt: null, permissionDenied: false, error: null });
+    await ctx.snapshotFollowers({ minGapMs: 30 * 60e3 }).catch((e) => log('error', 'follower count failed', e)); // a manual refresh also takes a follower reading
     try {
       for (const p of rows) {
         const res = await refreshInsights({ db, meta, mediaId: p.mediaId, now });
@@ -393,13 +394,38 @@ export function registerRoutes(r, ctx) {
     } catch (e) { job.error = explain(e); log('error', 'analytics refresh failed', e); }
     job.running = false; job.finishedAt = now();
   }
+  /** What the auto-reply campaigns aimed at this Reel did. A campaign for "every post" is not counted, it is not tied to one Reel. */
+  const campaignStats = (mediaId) => {
+    const cs = db.prepare('SELECT id, keywords FROM campaigns WHERE media_id=?').all(mediaId);
+    if (!cs.length) return null;
+    const q = db.prepare(`SELECT COUNT(*) comments, SUM(reply_status='sent') replies, SUM(dm_status='sent') dms, SUM(reply_status='failed' OR dm_status='failed') failed FROM reply_log WHERE campaign_id IN (${cs.map(() => '?').join(',')})`).get(...cs.map((c) => c.id));
+    return { keywords: [...new Set(cs.flatMap((c) => JSON.parse(c.keywords)))], comments: q.comments, replies: q.replies || 0, dms: q.dms || 0, failed: q.failed || 0 };
+  };
+  /** Account-wide follower change around a Reel's posting. It is a correlation: nothing says which post the new followers came from. */
+  const followerReadings = () => db.prepare('SELECT ts, followers FROM follower_log ORDER BY ts').all();
+  const followerEffect = (snaps, at) => {
+    const HOUR = 3600e3;
+    let before = null;
+    for (const s of snaps) if (s.ts <= at) before = s; // the last reading at or before posting, only if it is recent enough to mean something
+    if (!before || at - before.ts > 8 * HOUR) return null;
+    const gain = (hours) => {
+      const t = at + hours * HOUR;
+      if (t > now()) return null;
+      let best = null;
+      for (const s of snaps) if (Math.abs(s.ts - t) <= 8 * HOUR && (!best || Math.abs(s.ts - t) < Math.abs(best.ts - t))) best = s;
+      return best && best.ts > before.ts ? best.followers - before.followers : null;
+    };
+    return { before: before.followers, gain24h: gain(24), gain7d: gain(168) };
+  };
   r.get('/api/analytics', () => {
+    const snaps = followerReadings();
     const reels = reelRows(500).map((p) => {
       const insights = readInsights(db, p.mediaId);
-      return { ...p, insights, fetchedAt: Math.max(0, ...Object.values(insights).map((i) => i.at || 0)) || null };
+      return { ...p, insights, campaign: campaignStats(p.mediaId), followers: p.publishedAt ? followerEffect(snaps, p.publishedAt) : null, fetchedAt: Math.max(0, ...Object.values(insights).map((i) => i.at || 0)) || null };
     });
     return {
       metrics: METRICS.map(([key, label]) => ({ key, label })),
+      followerNow: snaps.length ? { count: snaps.at(-1).followers, at: snaps.at(-1).ts, since: snaps[0].ts, readings: snaps.length } : null,
       reels, lastRefreshAt: db.prepare('SELECT MAX(fetched_at) m FROM insights').get().m || null,
       refresh: { ...job }, limit: settings.get('analytics_limit_enabled') ? settings.get('analytics_limit') : null,
       help: job.permissionDenied ? PERMISSION_HELP : null, timezone: tz(),
