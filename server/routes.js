@@ -7,7 +7,7 @@ import { HttpError, readJson } from './http.js';
 import { COMPARE } from './experiments.js';
 import { METRICS, PERMISSION_HELP, readInsights, refreshInsights } from './insights.js';
 import { createMeta, detectAuthHost, explain, MetaError } from './meta.js';
-import { UserError } from './publisher.js';
+import { UserError, WAIT_STEP } from './publisher.js';
 import { sendFile } from './public.js';
 import { log, redact } from './redact.js';
 import { distribute, fromLocalInput, isValidTimezone, toLocalInput } from './tz.js';
@@ -65,7 +65,7 @@ export function registerRoutes(r, ctx) {
       id: p.id, status: p.status, kind: p.kind, caption: p.caption, graduation: p.graduation, shareToFeed: !!p.share_to_feed,
       scheduledAt: p.scheduled_at, scheduledLocal: p.scheduled_at ? toLocalInput(p.scheduled_at, tz()) : null,
       publishedAt: p.published_at, mediaId: p.media_id, permalink: p.permalink, containerId: p.container_id,
-      step: p.step, progress: p.progress, error: parse(p.error), verifyOnly: !!p.verify_only, waitingUntil: p.status === 'scheduled' && p.next_check_at ? p.next_check_at : null,
+      step: p.step, progress: p.progress, error: parse(p.error), verifyOnly: !!p.verify_only, waitingUntil: p.status === 'scheduled' && p.next_check_at && p.step === WAIT_STEP ? p.next_check_at : null,
       asset: assetView(a), coverAssetId: p.cover_asset_id, thumbAssetId: cover?.thumb ? cover.id : a?.thumb ? a.id : null, batchId: p.batch_id, campaignId: camp?.id || null,
       requestedTrial: p.kind === 'trial', experiment: experiments.ofPost(p.id),
       // Meta documents no field that reveals trial status, so this can never be "confirmed".
@@ -358,7 +358,8 @@ export function registerRoutes(r, ctx) {
     const local = url.searchParams.get('local');
     let at = null;
     if (local) try { at = fromLocalInput(local, tz()); } catch (e) { throw new UserError(e.message); }
-    return preflight.run(id || null, { phase: 'schedule', at });
+    // The Overview polls this; without a post, reuse a recent answer so it does not ask Meta every few seconds. A post's own check (Run checks) is fresh.
+    return preflight.run(id || null, { phase: 'schedule', at, ttl: id ? 0 : 300e3 });
   });
   const action = (name, fn) => r.post(`/api/posts/:id/${name}`, async ({ req, params }) => ({ post: postView(await fn(params.id, await readJson(req))) }));
   action('publish', (id, b) => publisher.publishNow(id, { confirm: b.confirm }));

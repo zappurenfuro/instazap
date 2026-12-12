@@ -227,10 +227,14 @@ export function createExperiments({ db, settings, publisher, assets, now = Date.
    * Take the numbers for every checkpoint that has come due. A reading is stored only when it was taken close to that age;
    * a checkpoint the app slept through is recorded as missed rather than filled with a later (larger) number.
    */
-  let busy = false;
-  async function collect(meta, { experimentId = null, force = false } = {}) {
-    if (!meta || busy) return { taken: 0 };
-    busy = true;
+  let running = null;
+  async function collect(meta, opts = {}) {
+    if (!meta) return { taken: 0 };
+    if (running) { await running.catch(() => {}); if (!opts.force) return { taken: 0 }; } // a button press waits for the background run instead of reporting nothing
+    const mine = running = collectNow(meta, opts);
+    try { return await mine; } finally { if (running === mine) running = null; }
+  }
+  async function collectNow(meta, { experimentId = null, force = false }) {
     let taken = 0;
     try {
       const vs = db.prepare(`SELECT v.experiment_id eid, p.id pid, p.media_id mid, p.published_at pub FROM experiment_variants v JOIN posts p ON p.id=v.post_id
@@ -254,7 +258,7 @@ export function createExperiments({ db, settings, publisher, assets, now = Date.
         notes.delete(v.eid);
         for (const h of fresh) { put.run(v.pid, h, now(), v.pub + h * HOUR, JSON.stringify(metrics), 0); taken++; }
       }
-    } catch (e) { log('error', 'experiment numbers failed', e); } finally { busy = false; }
+    } catch (e) { log('error', 'experiment numbers failed', e); }
     return { taken };
   }
 

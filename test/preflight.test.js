@@ -146,6 +146,47 @@ test('duplicate guard: the same video, caption and type is not published twice, 
   await t.close();
 });
 
+test('duplicate guard: the same file uploaded twice is still the same video', async () => {
+  const { t, mk } = await setup();
+  const again = await rawUpload(t, makeFixtures().good);
+  assert.notEqual(again.body.id, t.app.db.prepare('SELECT asset_id FROM posts LIMIT 1').get()?.asset_id);
+  const a = mk({ caption: 'one file, two uploads', kind: 'reel' });
+  const b = t.app.publisher.createDraft({ asset_id: again.body.id, caption: 'one file, two uploads', kind: 'reel' });
+  assert.notEqual(a.asset_id, b.asset_id);
+  t.app.publisher.publishNow(a.id); await settle(t, a.id, ['published']);
+  assert.equal(item(await t.app.preflight.run(b.id, { phase: 'schedule' }), 'duplicate').status, 'warn');
+  t.app.publisher.publishNow(b.id);
+  await settle(t, b.id, ['failed']); assert.equal(publishes(t).length, 1);
+  await t.close();
+});
+
+test('a scheduled post with a leftover next_check_at from an older version still publishes and follows the missed policy', async () => {
+  const { t, clock, mk } = await setup();
+  const p = mk({ kind: 'reel' });
+  t.app.publisher.schedule(p.id, clock.t + 3600e3, { confirm: 'PUBLISH' });
+  assert.equal(t.api && (await t.api('GET', `/api/posts/${p.id}`)).body.post.waitingUntil, null);
+  t.app.db.prepare('UPDATE posts SET next_check_at=?, step=NULL WHERE id=?').run(clock.t + 90 * 60e3, p.id); // the shape an old release could leave
+  assert.equal((await t.api('GET', `/api/posts/${p.id}`)).body.post.waitingUntil, null, 'not shown as waiting');
+  clock.t += 3600e3 + 1000; t.app.tick();
+  assert.equal((await settle(t, p.id, ['published'])).status, 'published');
+  const q = mk({ kind: 'reel' });
+  t.app.publisher.schedule(q.id, clock.t + 3600e3, { confirm: 'PUBLISH' });
+  t.app.db.prepare('UPDATE posts SET next_check_at=?, step=NULL WHERE id=?').run(clock.t + 90 * 60e3, q.id);
+  t.app.settings.set('missed_policy', 'fail');
+  clock.t += 5 * 3600e3; t.app.tick();
+  assert.equal(t.app.publisher.get(q.id).status, 'failed', 'a stale value does not excuse a missed schedule');
+  await t.close();
+});
+
+test('the Overview polling the general check does not ask Meta every time', async () => {
+  const { t } = await setup();
+  const calls = () => t.meta.state.requests.length;
+  await t.api('GET', '/api/preflight'); const first = calls();
+  for (let i = 0; i < 5; i++) await t.api('GET', '/api/preflight');
+  assert.equal(calls(), first, 'repeat polls are answered from the recent result');
+  await t.close();
+});
+
 test('tunnel: one that is not running is started before publishing, and the report says so', async () => {
   const { t, mk } = await setup();
   assert.equal(t.app.tunnel.url(), null);

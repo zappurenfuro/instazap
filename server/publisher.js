@@ -29,6 +29,9 @@ const maxWait = (known) => (known ? 36 : 6) * 3600e3;
 
 const sameCaption = (a, b) => (a || '').replace(/\r\n/g, '\n').trim() === (b || '').replace(/\r\n/g, '\n').trim();
 
+/** The step a post shows while it waits for a quota or Trial Reel slot. A scheduled post is waiting only if it carries this, so an old row with a leftover next_check_at is not mistaken for one. */
+export const WAIT_STEP = 'Waiting for a limit to clear';
+
 export function validateCaption(caption) {
   if (caption.length > 2200) throw new UserError(`Caption is ${caption.length} characters; Instagram allows 2200.`);
   if ((caption.match(/#[\p{L}\p{N}_]+/gu) || []).length > 30) throw new UserError('Caption has more than 30 hashtags.');
@@ -253,7 +256,7 @@ export function createPublisher({
     throw new UserError(report.retryAt && autoRuns.has(p.id) ? `${why} Gave up waiting after ${limit / 3600e3} hours.` : why, report.blocking[0].kind || 'preflight');
   }
   function wait(p, until, why) {
-    setStatus(p.id, 'scheduled', `Waiting: ${why} Trying again at ${new Date(until).toISOString()}.`, { next_check_at: until, step: 'Waiting for a limit to clear', error: null });
+    setStatus(p.id, 'scheduled', `Waiting: ${why} Trying again at ${new Date(until).toISOString()}.`, { next_check_at: until, step: WAIT_STEP, error: null });
     return true;
   }
 
@@ -466,10 +469,11 @@ export function createPublisher({
     const t = now();
     const grace = settings.get('missed_grace_min') * 60000;
     if (settings.get('live_confirmed_at')) {
-      for (const p of db.prepare("SELECT id, scheduled_at, next_check_at FROM posts WHERE status='scheduled' AND scheduled_at<=? AND (next_check_at IS NULL OR next_check_at<=?) ORDER BY scheduled_at").all(t, t)) {
-        if (t - p.scheduled_at > grace && settings.get('missed_policy') === 'fail' && !p.next_check_at) { // a post that waited for a limit was on time
+      for (const p of db.prepare("SELECT id, scheduled_at, next_check_at, step FROM posts WHERE status='scheduled' AND scheduled_at<=? AND (step IS NOT ? OR next_check_at IS NULL OR next_check_at<=?) ORDER BY scheduled_at").all(t, WAIT_STEP, t)) {
+        const waited = !!p.next_check_at && p.step === WAIT_STEP;
+        if (t - p.scheduled_at > grace && settings.get('missed_policy') === 'fail' && !waited) { // a post that waited for a limit was on time
           claim(p.id, ['scheduled'], 'failed', `Missed its schedule by ${Math.round((t - p.scheduled_at) / 60000)} min while the app was not running (policy: fail)`, { error: JSON.stringify({ message: 'Missed schedule', kind: 'missed', at: t }) });
-        } else if (claim(p.id, ['scheduled'], 'validating', p.next_check_at ? 'Waiting is over; trying again' : t - p.scheduled_at > 90000 ? `Publishing late (scheduled ${new Date(p.scheduled_at).toISOString()})` : 'Scheduled time reached', { error: null, next_check_at: null, step: null })) {
+        } else if (claim(p.id, ['scheduled'], 'validating', waited ? 'Waiting is over; trying again' : t - p.scheduled_at > 90000 ? `Publishing late (scheduled ${new Date(p.scheduled_at).toISOString()})` : 'Scheduled time reached', { error: null, next_check_at: null, step: null })) {
           autoRuns.add(p.id);
           enqueue(p.id);
         }

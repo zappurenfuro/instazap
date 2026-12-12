@@ -161,12 +161,24 @@ export function createPreflight({ db, settings, getMeta = () => null, tunnel = n
     return item('scheduler', label, 'pass', 'Running');
   }
 
+  /** The same file uploaded twice is two library entries; count it as one video. shortcut: same byte size and duration stands in for a content hash, which the schema does not store. */
+  function sameFile(assetId) {
+    const a = assets.get(assetId);
+    if (!a?.size) return [assetId];
+    const dur = (r) => { try { return JSON.parse(r.probe || '{}').duration || 0; } catch { return 0; } };
+    const d = dur(a);
+    return db.prepare("SELECT id, probe FROM assets WHERE kind='video' AND size=?").all(a.size).filter((r) => r.id === assetId || (d && Math.abs(dur(r) - d) < 0.01)).map((r) => r.id);
+  }
+
   function duplicate({ post, phase }) {
     if (!post) return null;
     const label = 'Duplicate guard';
     if (post.media_id) return item('duplicate', label, 'fail', `This post is already on Instagram (media ${post.media_id}).`, { kind: 'duplicate' });
     if (!post.asset_id) return null;
-    const twins = db.prepare("SELECT id, status, published_at, scheduled_at, caption FROM posts WHERE id<>? AND asset_id=? AND kind=? AND status NOT IN ('draft','canceled','failed')").all(post.id, post.asset_id, post.kind)
+    const ids = sameFile(post.asset_id);
+    // Variations of one experiment are meant to look alike; a different cover is a different post.
+    const twins = db.prepare(`SELECT id, status, published_at, scheduled_at, caption FROM posts WHERE id<>? AND asset_id IN (${ids.map(() => '?').join(',')}) AND kind=? AND cover_asset_id IS ? AND status NOT IN ('draft','canceled','failed')
+      AND id NOT IN (SELECT v2.post_id FROM experiment_variants v1 JOIN experiment_variants v2 ON v1.experiment_id=v2.experiment_id WHERE v1.post_id=?)`).all(post.id, ...ids, post.kind, post.cover_asset_id ?? null, post.id)
       .filter((t) => norm(t.caption) === norm(post.caption));
     const live = twins.find((t) => t.status !== 'scheduled' && now() - (t.published_at || now()) < 3 * DAY);
     if (live) return item('duplicate', label, phase === 'publish' ? 'fail' : 'warn', `The same video, caption and type ${live.status === 'published' ? `were published ${day(live.published_at)}` : 'are being published'} (post ${live.id.slice(0, 8)}). Change the caption or video to post it again.`, { kind: 'duplicate' });
