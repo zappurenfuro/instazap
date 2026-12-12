@@ -187,6 +187,22 @@ test('the Overview polling the general check does not ask Meta every time', asyn
   await t.close();
 });
 
+test('a learned Trial Reel cap is only held for 24 h, because Meta changes it', async () => {
+  const { t, clock, mk } = await setup();
+  const now = clock.t;
+  for (let i = 0; i < 10; i++) t.app.db.prepare("INSERT INTO posts(id,status,kind,caption,asset_id,published_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)").run(`old${i}`, 'published', 'trial', `c${i}`, null, now - (20 - i) * HOUR, now, now);
+  assert.equal(t.app.preflight.noteTrialRefusal(), 10);
+  const p = mk({ kind: 'trial' });
+  assert.equal(item(await t.app.preflight.run(p.id, { phase: 'publish', only: ['trial_cap'] }), 'trial_cap').status, 'fail', 'held back right after the refusal');
+  clock.t = now + 25 * HOUR; // nothing published in the window any more, and the refusal is a day old
+  t.app.db.prepare("INSERT INTO posts(id,status,kind,caption,asset_id,published_at,created_at,updated_at) VALUES('o2','published','trial','x',NULL,?,?,?)").run(clock.t - HOUR, clock.t, clock.t);
+  for (let i = 0; i < 10; i++) t.app.db.prepare("UPDATE posts SET published_at=? WHERE id=?").run(clock.t - (2 + i) * HOUR, `old${i}`);
+  const later = item(await t.app.preflight.run(p.id, { phase: 'publish', only: ['trial_cap'] }), 'trial_cap');
+  assert.equal(later.status, 'pass', 'a day later Meta decides again: ' + later.detail);
+  assert.equal(t.app.preflight.learnedCap(), 0);
+  await t.close();
+});
+
 test('tunnel: one that is not running is started before publishing, and the report says so', async () => {
   const { t, mk } = await setup();
   assert.equal(t.app.tunnel.url(), null);

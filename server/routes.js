@@ -188,7 +188,7 @@ export function registerRoutes(r, ctx) {
     if (!force && now() - quotaCache.at < 20000 && quotaCache.value) return quotaCache.value;
     const upcoming = db.prepare("SELECT COUNT(*) c FROM posts WHERE status='scheduled'").get().c;
     const last24h = db.prepare("SELECT published_at t FROM posts WHERE kind='trial' AND published_at > ? ORDER BY published_at").all(now() - 86400e3).map((x) => x.t);
-    const base = { trial: { count24h: last24h.length, freesAt: last24h[0] ? last24h[0] + 86400e3 : null, capObserved: settings.get('trial_cap_observed') || null, note: TRIAL_QUOTA_NOTE }, upcoming, fetchedAt: now() };
+    const base = { trial: { count24h: last24h.length, freesAt: last24h[0] ? last24h[0] + 86400e3 : null, capObserved: preflight.learnedCap() || null, note: TRIAL_QUOTA_NOTE }, upcoming, fetchedAt: now() };
     const meta = getMeta();
     let value;
     if (!meta) value = { ...base, error: 'Not connected' };
@@ -212,7 +212,7 @@ export function registerRoutes(r, ctx) {
   });
 
   // ---------- settings ----------
-  const publicSettings = () => { const s = settings.all(); for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info', 'autoreply_ig_user_id', 'autoreply_api_version', 'api_host', 'live_confirmed_at', 'ig_synced_at', 'ig_full_at', 'scheduler_heartbeat', 'trial_cap_observed']) delete s[k]; return s; };
+  const publicSettings = () => { const s = settings.all(); for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info', 'autoreply_ig_user_id', 'autoreply_api_version', 'api_host', 'live_confirmed_at', 'ig_synced_at', 'ig_full_at', 'scheduler_heartbeat', 'trial_cap_observed', 'trial_cap_at']) delete s[k]; return s; };
   r.get('/api/settings', () => ({ settings: publicSettings(), liveConfirmedAt: settings.get('live_confirmed_at') }));
   r.put('/api/settings', async ({ req }) => {
     const body = await readJson(req);
