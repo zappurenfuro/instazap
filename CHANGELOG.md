@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 - A/B experiments (new Experiments page): 2 to 6 Reel variations share a caption, cover and start time, as Trial or regular Reels. Instagram insights are read at 1, 6, 24 and 48 hours after each Reel is published, and the page names the leading variation with the real numbers behind it. A missed reading is marked missed, never back-filled. Uses only what Instagram returns.
 - Preflight checks when scheduling and right before publishing: account and token, quota, Trial Reel limit (learned from Meta's first refusal), tunnel, video, caption, disk space, scheduler and duplicates. Temporary problems recover by themselves: the tunnel is started, a quota or Trial Reel limit makes a scheduled post wait (up to 6 h, 36 h when the slot time is known) instead of failing. A Reel is never published twice. Overview shows the checks; the Publisher has Run checks.
