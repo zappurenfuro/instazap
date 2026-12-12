@@ -23,6 +23,10 @@ export class ConfirmationRequired extends Error {
   constructor() { super('The first live publish needs explicit confirmation.'); this.code = 'CONFIRMATION_REQUIRED'; }
 }
 
+// A scheduled post that cannot go out yet waits at most this long past its time: 6 h when nobody knows when the problem clears (a full quota, a tunnel),
+// 36 h when the moment is known (a Trial Reel slot that opens when an older one turns 24 h).
+const maxWait = (known) => (known ? 36 : 6) * 3600e3;
+
 const sameCaption = (a, b) => (a || '').replace(/\r\n/g, '\n').trim() === (b || '').replace(/\r\n/g, '\n').trim();
 
 export function validateCaption(caption) {
@@ -33,12 +37,13 @@ export function validateCaption(caption) {
 
 export function createPublisher({
   db, settings, getMeta, tunnel, assets, dirs,
-  media = defaultMedia, hosting = defaultHosting, now = Date.now, onPublished, pollMs = 10000, allowHttpUrls = false,
+  media = defaultMedia, hosting = defaultHosting, now = Date.now, onPublished, pollMs = 10000, allowHttpUrls = false, preflight = null,
 }) {
   const get = (id) => db.prepare('SELECT * FROM posts WHERE id=?').get(id);
   const queue = [];
   const queued = new Set();
   let draining = null;
+  const autoRuns = new Set(); // posts the scheduler started in this process: only these may wait for a limit instead of failing
 
   function update(id, patch) {
     const keys = Object.keys(patch);
@@ -104,6 +109,7 @@ export function createPublisher({
     if (!p) throw new UserError('Post not found');
     if (!EDITABLE.includes(p.status)) throw new UserError(`A post that is ${p.status} cannot be edited.`);
     const f = normalize(fields);
+    if (p.status === 'scheduled' && 'caption' in f) validateCaption(f.caption); // a drafted caption may be unfinished; one that is queued to go out must be valid
     if (f.scheduled_at != null && f.scheduled_at < now() + 30000) throw new UserError('Pick a time at least a minute in the future.');
     const changed = CONTENT.filter((k) => k in f && f[k] !== p[k]);
     if (changed.length) {
@@ -138,7 +144,7 @@ export function createPublisher({
     if (p.publish_started_at || p.media_id) throw new UserError('This post may already be on Instagram. Use Retry, which verifies before publishing.');
     if (!Number.isFinite(at) || at < now() + 30000) throw new UserError('Pick a time at least a minute in the future.');
     confirmLive(confirm);
-    if (!claim(id, ['draft', 'scheduled', 'failed', 'canceled'], 'scheduled', `Scheduled for ${new Date(at).toISOString()}`, { scheduled_at: at, error: null, verify_only: 0 })) throw new UserError('This post cannot be scheduled in its current state.');
+    if (!claim(id, ['draft', 'scheduled', 'failed', 'canceled'], 'scheduled', `Scheduled for ${new Date(at).toISOString()}`, { scheduled_at: at, error: null, verify_only: 0, next_check_at: null, step: null })) throw new UserError('This post cannot be scheduled in its current state.');
     return get(id);
   }
 
@@ -206,7 +212,7 @@ export function createPublisher({
   async function drain() {
     while (queue.length) {
       const id = queue.shift();
-      try { await advance(id); } catch (e) { fail(id, e); } finally { queued.delete(id); }
+      try { await advance(id); } catch (e) { fail(id, e); } finally { queued.delete(id); if (!ACTIVE.includes(get(id)?.status)) autoRuns.delete(id); }
     }
   }
   const idle = () => draining || Promise.resolve();
@@ -236,11 +242,32 @@ export function createPublisher({
     }
   }
 
+  /**
+   * A preflight said no. A post the scheduler started waits for a temporary problem (a full limit, a tunnel that will not start)
+   * to clear, up to maxWait() after its time; everything else fails with the reason. Nothing has been sent to Instagram yet.
+   */
+  function stop(p, report) {
+    const why = preflight.summarize(report);
+    const limit = maxWait(report.definite);
+    if (report.retryAt && autoRuns.has(p.id) && now() - (p.scheduled_at ?? now()) < limit) return wait(p, report.retryAt, why);
+    throw new UserError(report.retryAt && autoRuns.has(p.id) ? `${why} Gave up waiting after ${limit / 3600e3} hours.` : why, report.blocking[0].kind || 'preflight');
+  }
+  function wait(p, until, why) {
+    setStatus(p.id, 'scheduled', `Waiting: ${why} Trying again at ${new Date(until).toISOString()}.`, { next_check_at: until, step: 'Waiting for a limit to clear', error: null });
+    return true;
+  }
+
   // Stage 1: validate -> (convert) -> host -> create container. Ends in `processing`.
   async function stageCreate(p) {
     const id = p.id;
     const meta = metaFor(id);
     if (p.container_id) { setStatus(id, 'processing', 'Resuming: container already exists', { next_check_at: now() }); return; }
+
+    if (preflight) {
+      setStatus(id, 'validating', 'Preflight checks');
+      const report = await preflight.run(p, { phase: 'publish', recover: true, only: p.verify_only ? ['credentials', 'quota', 'tunnel', 'content', 'video', 'storage', 'scheduler'] : null }); // a verification run publishes nothing, so the duplicate and Trial limits do not apply
+      if (!report.ok) { stop(p, report); return; }
+    }
 
     let prepared = p.prepared_asset_id ? assets.get(p.prepared_asset_id) : null;
     if (!prepared) {
@@ -264,9 +291,6 @@ export function createPublisher({
       }
       update(id, { prepared_asset_id: prepared.id, progress: null });
     }
-
-    const q = await withRetry(() => meta.quota());
-    if (q.total != null && q.used >= q.total) throw new UserError(`Publishing quota exhausted (${q.used}/${q.total} in the last ${Math.round((q.windowSec || 86400) / 3600)}h). Try again later.`, 'quota');
 
     setStatus(id, 'preparing_upload', 'Opening a temporary public link');
     if (!tunnel.url()) await tunnel.start();
@@ -348,13 +372,26 @@ export function createPublisher({
   async function stagePublish(p) {
     const id = p.id;
     if (!settings.get('live_confirmed_at')) throw new ConfirmationRequired();
+    if (preflight) { // the last look, right before the one irreversible call
+      const report = await preflight.run(p, { phase: 'publish', only: ['duplicate', 'trial_cap', 'quota'] });
+      if (!report.ok) { stop(p, report); return; }
+    }
     if (!claim(id, ['ready_to_publish'], 'publishing', 'Publishing to Instagram', { publish_started_at: now(), next_check_at: null })) return;
     const meta = metaFor(id);
     try {
       const r = await meta.publish(p.container_id);
       update(id, { media_id: r.id });
     } catch (e) {
-      if (e instanceof MetaError && DEFINITIVE.has(e.kind)) { update(id, { publish_started_at: null }); throw e; } // Meta said no: nothing is on Instagram, the container stays FINISHED for a safe retry
+      if (e instanceof MetaError && DEFINITIVE.has(e.kind)) { // Meta said no: nothing is on Instagram, the container stays FINISHED for a safe retry
+        update(id, { publish_started_at: null });
+        if (e.kind === 'trial_quota') preflight?.noteTrialRefusal();
+        const opens = e.kind === 'trial_quota' ? preflight?.trialFreesAt() : null;
+        if (['trial_quota', 'quota'].includes(e.kind) && autoRuns.has(id) && now() - (p.scheduled_at ?? now()) < maxWait(!!opens)) {
+          wait(get(id), opens || now() + 30 * 60e3, explain(e));
+          return;
+        }
+        throw e;
+      }
       if (e instanceof MetaError && e.kind === 'not_ready') { setStatus(id, 'processing', 'Meta is still processing the video; waiting', { next_check_at: now() + pollMs, publish_started_at: null }); return; }
       // Anything else is ambiguous: the request may have landed. Look first, retry later.
       setStatus(id, 'publishing', `Publish response was ambiguous (${redact(e.message)}); verifying with Instagram before any retry`, { next_check_at: now() + 60000, step: 'Reconciling' });
@@ -398,6 +435,7 @@ export function createPublisher({
       permalink: info.permalink || null, published_at: info.timestamp ? Date.parse(info.timestamp) || now() : now(),
       api_snapshot: JSON.stringify(redactDeep(info)), next_check_at: null, step: null, progress: null,
     });
+    if (p.kind === 'trial') preflight?.noteTrialSuccess();
     try { onPublished?.(get(id)); } catch (e) { log('error', 'onPublished hook failed', e); }
     return false;
   }
@@ -428,10 +466,11 @@ export function createPublisher({
     const t = now();
     const grace = settings.get('missed_grace_min') * 60000;
     if (settings.get('live_confirmed_at')) {
-      for (const p of db.prepare("SELECT id, scheduled_at FROM posts WHERE status='scheduled' AND scheduled_at<=? ORDER BY scheduled_at").all(t)) {
-        if (t - p.scheduled_at > grace && settings.get('missed_policy') === 'fail') {
+      for (const p of db.prepare("SELECT id, scheduled_at, next_check_at FROM posts WHERE status='scheduled' AND scheduled_at<=? AND (next_check_at IS NULL OR next_check_at<=?) ORDER BY scheduled_at").all(t, t)) {
+        if (t - p.scheduled_at > grace && settings.get('missed_policy') === 'fail' && !p.next_check_at) { // a post that waited for a limit was on time
           claim(p.id, ['scheduled'], 'failed', `Missed its schedule by ${Math.round((t - p.scheduled_at) / 60000)} min while the app was not running (policy: fail)`, { error: JSON.stringify({ message: 'Missed schedule', kind: 'missed', at: t }) });
-        } else if (claim(p.id, ['scheduled'], 'validating', t - p.scheduled_at > 90000 ? `Publishing late (scheduled ${new Date(p.scheduled_at).toISOString()})` : 'Scheduled time reached', { error: null })) {
+        } else if (claim(p.id, ['scheduled'], 'validating', p.next_check_at ? 'Waiting is over; trying again' : t - p.scheduled_at > 90000 ? `Publishing late (scheduled ${new Date(p.scheduled_at).toISOString()})` : 'Scheduled time reached', { error: null, next_check_at: null, step: null })) {
+          autoRuns.add(p.id);
           enqueue(p.id);
         }
       }
