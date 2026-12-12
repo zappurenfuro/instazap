@@ -1,4 +1,4 @@
-import { api, bytes, confirmDialog, contextMenu, dur, empty, fail, field, get, h, icon, isActive, kindBadge, loading, modal, post, segmented, sleep, statusBadge, thumbEl, toast, toggle, toLocalInput, tzFmt, upload, withLiveConfirm } from '../lib.js';
+import { preflightList, api, bytes, confirmDialog, contextMenu, dur, empty, fail, field, get, h, icon, isActive, kindBadge, loading, modal, post, segmented, sleep, statusBadge, thumbEl, toast, toggle, toLocalInput, tzFmt, upload, withLiveConfirm } from '../lib.js';
 
 export default async function publisher(ctx) {
   const root = ctx.root;
@@ -72,6 +72,15 @@ export default async function publisher(ctx) {
       if (!r) return;
       toast({ publish: 'Publishing started', schedule: `Scheduled for ${r.post.scheduledLocal?.replace('T', ' ')} (${tz})`, verify: 'Verification started. Nothing will be published.' }[name] || 'Done');
       await refresh(); ctx.refreshSummary();
+      const warn = r.preflight?.warnings || [];
+      if (name === 'schedule' && warn.length) modal({ title: 'Scheduled, with things to check', body: h('div.stack-sm', {}, warn.map((w) => h('div.callout.warn', {}, icon('alert'), h('div', {}, h('b', {}, w.label), h('p.t2', {}, w.detail))))), actions: [{ label: 'Got it', cls: 'primary' }] });
+    } catch (e) { fail(e); }
+  }
+  async function runChecks(p, local) {
+    await flush(p);
+    try {
+      const r = await get(`/api/preflight?post=${encodeURIComponent(p.id)}${local ? `&local=${encodeURIComponent(local)}` : ''}`);
+      modal({ title: r.ok ? (r.warnings.length ? 'Ready, with things to watch' : 'Ready to publish') : 'Not ready yet', body: h('div.stack', {}, preflightList(r), r.retryAt ? h('div.sm.muted', {}, `A temporary limit. Instazap tries again by itself at ${tzFmt(r.retryAt, tz, { dateStyle: 'medium', timeStyle: 'short' })}.`) : null, h('div.sm.muted', {}, 'These checks run again right before the post goes out. Nothing is published by running them.')), actions: [{ label: 'Close', cls: 'primary' }] });
     } catch (e) { fail(e); }
   }
   const verify = (p) => confirmDialog({ title: 'Verify with Meta?', message: 'This uploads the video to Instagram through a temporary link and creates a container with your current settings, then stops. It does not publish. It shows whether Trial Reels, your tunnel and the video are accepted.', confirm: 'Run verification' }).then((ok) => ok && act(p, 'verify'));
@@ -96,7 +105,7 @@ export default async function publisher(ctx) {
       h('div', { style: { padding: '8px' } }, posts.map((p) => {
         const r = h('div.qitem', { 'aria-current': String(p.id === sel), onclick: (e) => { if (e.target.closest('input')) return; sel = p.id; detail = null; refresh(); } },
           h('input.check', { type: 'checkbox', checked: checked.has(p.id), disabled: !editable(p), 'aria-label': 'Select', onchange: (e) => { e.target.checked ? checked.add(p.id) : checked.delete(p.id); drawBulk(); } }), thumbEl(p),
-          h('div.grow', {}, h('div.trunc', {}, p.caption || p.asset?.name || 'Untitled'), h('div.row.sm.wrap', { style: { gap: '8px' } }, statusBadge(p.status), kindBadge(p), p.asset ? h('span.timecode', {}, dur(p.asset.probe?.duration)) : null)),
+          h('div.grow', {}, h('div.trunc', {}, p.caption || p.asset?.name || 'Untitled'), h('div.row.sm.wrap', { style: { gap: '8px' } }, statusBadge(p.status), kindBadge(p), p.experiment ? h('span.badge', { 'data-tip': 'Part of an A/B experiment' }, icon('flask'), p.experiment.label) : null, p.asset ? h('span.timecode', {}, dur(p.asset.probe?.duration)) : null)),
           p.progress != null && isActive(p.status) ? h('span.timecode', {}, `${Math.round(p.progress * 100)}%`) : null);
         contextMenu(r, () => [{ label: 'Duplicate', icon: 'copy', run: async () => { await post(`/api/posts/${p.id}/duplicate`); refresh(); } }, p.status === 'failed' ? { label: 'Retry safely', icon: 'refresh', run: async () => { await post(`/api/posts/${p.id}/retry`); refresh(); } } : null, '-', { label: 'Delete', icon: 'trash', danger: true, disabled: !editable(p) || p.status === 'scheduled', run: () => del(p) }].filter(Boolean));
         return r;
@@ -166,6 +175,8 @@ export default async function publisher(ctx) {
       h('div.ph', {}, h('div.row', {}, h('h2', {}, p.asset?.name || 'Reel'), statusBadge(p.status)), h('div.row.sm.muted.mono', {}, probe ? `${probe.video.width}×${probe.video.height} · ${probe.video.fps.toFixed(0)} fps · ${probe.video.codec}/${probe.audio?.codec || 'no audio'} · ${dur(probe.duration)} · ${bytes(probe.size)}` : '')),
       h('div.pb.stack', {},
         p.error ? h('div.callout.bad', {}, icon('alert'), h('div', {}, h('b', {}, 'This did not publish'), h('p.t2', {}, p.error.message), p.kind === 'trial' ? h('p.sm.muted', {}, 'Instazap does not fall back to a regular Reel when a Trial Reel fails.') : null, p.status === 'failed' ? h('div.row', { style: { marginTop: '8px' } }, h('button.btn.xs', { onclick: async () => { await post(`/api/posts/${p.id}/retry`); toast('Retrying safely'); refresh(); } }, 'Retry safely'), p.error.kind === 'ambiguous' ? h('button.btn.xs', { onclick: () => markPublished(p) }, 'It is on Instagram') : null) : null)) : null,
+        p.experiment ? h('div.callout', {}, icon('flask'), h('div.grow', {}, h('b', {}, `Variation ${p.experiment.label} of an experiment`), h('p.t2', {}, 'Caption, cover and time are shared with the other variations. Change them from the experiment.')), h('a.btn', { href: `#/experiments?id=${p.experiment.id}` }, 'Open')) : null,
+        p.status === 'scheduled' && p.waitingUntil ? h('div.callout.warn', {}, icon('clock'), h('div', {}, h('b', {}, 'Waiting for a limit to clear'), h('p.t2', {}, p.step || '', ` Instazap tries again by itself at ${tzFmt(p.waitingUntil, tz, { dateStyle: 'medium', timeStyle: 'short' })}.`))) : null,
         isActive(p.status) || detail?.events?.length && ['failed', 'published'].includes(p.status) ? progressBlock(p) : null,
         h('div.row.sp.wrap', {}, h('div.lab', {}, 'Type'), segmented([['trial', 'Trial Reel', 'Shown to non-followers first'], ['reel', 'Regular Reel', 'Published to everyone']], p.kind, (v) => { p.kind = v; patch(p, { kind: v }); }, ro)),
         p.kind === 'trial'
@@ -186,6 +197,7 @@ export default async function publisher(ctx) {
       !ro || p.status === 'scheduled' ? h('div.sticky-actions', {},
         h('button.btn', { onclick: async () => { await flush(p); toast('Draft saved'); refresh(); } }, 'Save draft', h('kbd', {}, 'Ctrl S')),
         h('button.btn.ghost', { onclick: () => verify(p), 'data-tip': 'Uploads and processes at Meta, then stops. Nothing is published.' }, icon('shield'), 'Verify with Meta'),
+        h('button.btn.ghost', { onclick: () => runChecks(p, when.value), 'data-tip': 'Checks your account, quota, tunnel, video, disk space and scheduler. Nothing is published.' }, icon('check'), 'Run checks'),
         h('span.grow'),
         h('button.btn', { disabled: !p.asset, onclick: () => act(p, 'schedule', { local: when.value }) }, icon('calendar'), p.status === 'scheduled' ? 'Update schedule' : 'Schedule'),
         h('button.btn.primary', { disabled: !p.asset || !conn?.connected, 'data-tip': conn?.connected ? null : 'Connect Instagram in Settings first', onclick: () => confirmPublish(p) }, icon('send'), p.kind === 'trial' ? 'Publish Trial Reel' : 'Publish Reel', h('kbd', {}, 'Ctrl ↵'))) : null));

@@ -58,6 +58,27 @@ export default async function help(ctx) {
       h('p', {}, 'Use Schedule in the Publisher, or select several drafts for bulk scheduling (one per day at chosen times). The Planner shows everything on a calendar; drag a post to another day to move it.'),
       note('warn', 'Posts publish only while Instazap is running on this PC. If it was closed at the time, Settings > Schedule decides whether the post goes out late or is marked failed for you to decide.'),
     ]],
+    ['checks', 'Checks before publishing', () => [
+      h('p', {}, 'Every time you schedule a Reel, and again right before it goes out, Instazap checks your account and token, the publishing quota, the Trial Reel limit, the tunnel, the video, the caption, free disk space, the scheduler and whether the same Reel was already posted. Use Run checks in the Publisher to see them without scheduling.'),
+      h('ul', {}, [
+        h('li', {}, 'When scheduling, a problem that is only temporary (a full quota, a tunnel that is not open yet) is a warning, not a refusal. A permanent one (an expired token, a video Instagram will not accept) stops the schedule and says what to fix.'),
+        h('li', {}, 'When the time comes, a temporary problem is handled for you: the tunnel is started, a failed Instagram request is retried later, and a full quota or Trial Reel limit makes the post wait and try again when a slot opens, for up to 6 hours (36 hours when the time the slot opens is known).'),
+        h('li', {}, 'A post that already has an Instagram id, or an identical Reel that went out in the last three days, is never published a second time.'),
+      ]),
+      note('', 'Meta does not publish the Trial Reel cap. Instazap learns it the first time Meta refuses one, shows it on Overview, and waits for a slot instead of failing from then on.'),
+    ]],
+    ['experiments', 'A/B experiments', () => [
+      h('p', {}, 'An experiment posts two to six versions of a Reel with the same caption, cover and start time (optionally a few minutes apart), as Trial or regular Reels, and compares the numbers Instagram reports for each.'),
+      steps([
+        ['Create it', 'Experiments > New experiment. Add the videos, one per variation, write the shared caption, pick a cover and a start time. A variation can have its own caption if the caption is what you are testing.'],
+        ['Let it run', 'Instazap reads each Reel’s insights 1, 6, 24 and 48 hours after it was published, while the app is open. If it was closed at that moment the reading is marked missed instead of being filled in later, because a later number is not comparable.'],
+        ['Read the result', 'The page names the variation that is ahead on the metric you chose and lists the actual numbers behind it, including where another variation was better. A lead under 5%, or under 30 views, is shown as too close to call.'],
+      ]),
+      note('warn', 'Only numbers Instagram returns are shown. Trial Reel insights are not documented by Meta, so a dash means Instagram returned nothing, not zero. Skip rate and watch time are compared only when both variations have them.'),
+    ]],
+    ['cli', 'Command line', () => [
+      h('p', {}, 'For scripts and AI agents: ', code('launch\\instazap-cli.cmd'), ' lists, edits, reschedules, duplicates, cancels and bulk-edits posts, manages experiments and runs the checks. Add ', code('--json'), ' to any command for one JSON document on stdout; failures print ', code('{"ok":false,"error":{...}}'), ' and exit with code 1. The README lists every command.'),
+    ]],
     ['reply', 'Auto-Reply and Auto-DM (optional)', () => [
       h('p', {}, 'Off by default. When you turn it on, Instazap answers comments that contain your keywords, with a public reply, a private message, or both. It uses the account you connected, so there is no token to paste again. You only add your Meta app secret.'),
       steps([

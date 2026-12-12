@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { view as assetView, MAX_UPLOAD_BYTES } from './assets.js';
 import { HttpError, readJson } from './http.js';
+import { COMPARE } from './experiments.js';
 import { METRICS, PERMISSION_HELP, readInsights, refreshInsights } from './insights.js';
 import { createMeta, detectAuthHost, explain, MetaError } from './meta.js';
-import { UserError } from './publisher.js';
+import { UserError, WAIT_STEP } from './publisher.js';
 import { sendFile } from './public.js';
 import { log, redact } from './redact.js';
 import { distribute, fromLocalInput, isValidTimezone, toLocalInput } from './tz.js';
@@ -50,7 +51,7 @@ const SETTING_RULES = {
 };
 
 export function registerRoutes(r, ctx) {
-  const { db, settings, secrets, assets, publisher, tunnel, autoreply, getMeta, jobs, now } = ctx;
+  const { db, settings, secrets, assets, publisher, tunnel, autoreply, getMeta, jobs, now, preflight, experiments } = ctx;
   const tz = () => settings.get('timezone');
 
   // ---------- views ----------
@@ -64,9 +65,9 @@ export function registerRoutes(r, ctx) {
       id: p.id, status: p.status, kind: p.kind, caption: p.caption, graduation: p.graduation, shareToFeed: !!p.share_to_feed,
       scheduledAt: p.scheduled_at, scheduledLocal: p.scheduled_at ? toLocalInput(p.scheduled_at, tz()) : null,
       publishedAt: p.published_at, mediaId: p.media_id, permalink: p.permalink, containerId: p.container_id,
-      step: p.step, progress: p.progress, error: parse(p.error), verifyOnly: !!p.verify_only,
+      step: p.step, progress: p.progress, error: parse(p.error), verifyOnly: !!p.verify_only, waitingUntil: p.status === 'scheduled' && p.next_check_at && p.step === WAIT_STEP ? p.next_check_at : null,
       asset: assetView(a), coverAssetId: p.cover_asset_id, thumbAssetId: cover?.thumb ? cover.id : a?.thumb ? a.id : null, batchId: p.batch_id, campaignId: camp?.id || null,
-      requestedTrial: p.kind === 'trial',
+      requestedTrial: p.kind === 'trial', experiment: experiments.ofPost(p.id),
       // Meta documents no field that reveals trial status, so this can never be "confirmed".
       verifiedTrial: p.kind === 'trial' ? 'unverifiable' : null,
       createdAt: p.created_at, updatedAt: p.updated_at,
@@ -187,7 +188,7 @@ export function registerRoutes(r, ctx) {
     if (!force && now() - quotaCache.at < 20000 && quotaCache.value) return quotaCache.value;
     const upcoming = db.prepare("SELECT COUNT(*) c FROM posts WHERE status='scheduled'").get().c;
     const last24h = db.prepare("SELECT published_at t FROM posts WHERE kind='trial' AND published_at > ? ORDER BY published_at").all(now() - 86400e3).map((x) => x.t);
-    const base = { trial: { count24h: last24h.length, freesAt: last24h[0] ? last24h[0] + 86400e3 : null, note: TRIAL_QUOTA_NOTE }, upcoming, fetchedAt: now() };
+    const base = { trial: { count24h: last24h.length, freesAt: last24h[0] ? last24h[0] + 86400e3 : null, capObserved: settings.get('trial_cap_observed') || null, note: TRIAL_QUOTA_NOTE }, upcoming, fetchedAt: now() };
     const meta = getMeta();
     let value;
     if (!meta) value = { ...base, error: 'Not connected' };
@@ -211,7 +212,7 @@ export function registerRoutes(r, ctx) {
   });
 
   // ---------- settings ----------
-  const publicSettings = () => { const s = settings.all(); for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info', 'autoreply_ig_user_id', 'autoreply_api_version', 'api_host', 'live_confirmed_at', 'ig_synced_at', 'ig_full_at']) delete s[k]; return s; };
+  const publicSettings = () => { const s = settings.all(); for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info', 'autoreply_ig_user_id', 'autoreply_api_version', 'api_host', 'live_confirmed_at', 'ig_synced_at', 'ig_full_at', 'scheduler_heartbeat', 'trial_cap_observed']) delete s[k]; return s; };
   r.get('/api/settings', () => ({ settings: publicSettings(), liveConfirmedAt: settings.get('live_confirmed_at') }));
   r.put('/api/settings', async ({ req }) => {
     const body = await readJson(req);
@@ -339,13 +340,34 @@ export function registerRoutes(r, ctx) {
     for (const [k, to] of [['caption', 'caption'], ['kind', 'kind'], ['graduation', 'graduation'], ['shareToFeed', 'share_to_feed'], ['assetId', 'asset_id'], ['coverAssetId', 'cover_asset_id'], ['scheduled_at', 'scheduled_at']]) if (k in body) f[to] = body[k];
     const before = must(params.id);
     const p = publisher.edit(params.id, f);
-    if (before.status === 'scheduled' && 'scheduled_at' in f) publisher.schedule(p.id, f.scheduled_at, { confirm: body.confirm }); // moving a schedule keeps it scheduled
-    return { post: postView(publisher.get(params.id)) };
+    let report = null;
+    if (before.status === 'scheduled' && 'scheduled_at' in f) report = (await scheduleChecked(p.id, f.scheduled_at, body.confirm)).preflight; // moving a schedule keeps it scheduled
+    return { post: postView(publisher.get(params.id)), preflight: report };
   });
   r.delete('/api/posts/:id', ({ params }) => { publisher.remove(params.id); return { ok: true }; });
+  /** Preflight first (it refuses what can never work and reports what might not), then the real schedule. */
+  async function scheduleChecked(id, at, confirm, ttl = 0) {
+    must(id);
+    const report = await preflight.run(id, { phase: 'schedule', at, ttl });
+    if (!report.ok) throw new UserError(preflight.summarize(report), report.blocking[0].kind || 'preflight');
+    return { post: publisher.schedule(id, at, { confirm }), preflight: report };
+  }
+  r.get('/api/preflight', async ({ url }) => {
+    const id = url.searchParams.get('post');
+    if (id) must(id);
+    const local = url.searchParams.get('local');
+    let at = null;
+    if (local) try { at = fromLocalInput(local, tz()); } catch (e) { throw new UserError(e.message); }
+    // The Overview polls this; without a post, reuse a recent answer so it does not ask Meta every few seconds. A post's own check (Run checks) is fresh.
+    return preflight.run(id || null, { phase: 'schedule', at, ttl: id ? 0 : 300e3 });
+  });
   const action = (name, fn) => r.post(`/api/posts/:id/${name}`, async ({ req, params }) => ({ post: postView(await fn(params.id, await readJson(req))) }));
   action('publish', (id, b) => publisher.publishNow(id, { confirm: b.confirm }));
-  action('schedule', (id, b) => publisher.schedule(id, b.at ?? fromLocalInput(b.local, tz()), { confirm: b.confirm }));
+  r.post('/api/posts/:id/schedule', async ({ req, params }) => {
+    const b = await readJson(req);
+    const out = await scheduleChecked(params.id, b.at ?? fromLocalInput(b.local, tz()), b.confirm);
+    return { post: postView(out.post), preflight: out.preflight };
+  });
   action('verify', (id) => publisher.verifyUpload(id));
   action('cancel', (id) => publisher.cancel(id));
   action('draft', (id) => publisher.toDraft(id));
@@ -368,8 +390,44 @@ export function registerRoutes(r, ctx) {
     const total = settings.get('ig_user_id') ? (await quota(false)).general?.total : null;
     const warnings = [];
     if (total) for (let i = 0; i < slots.length; i++) if (slots.filter((s) => s >= slots[i] && s < slots[i] + 86400e3).length > total) { warnings.push(`More than ${total} posts fall in one 24-hour window; Instagram's API limit would be exceeded.`); break; }
-    const results = ids.map((id, i) => { try { publisher.schedule(id, slots[i], { confirm }); return { id, ok: true, at: slots[i], local: toLocalInput(slots[i], tz()) }; } catch (e) { if (e.code === 'CONFIRMATION_REQUIRED') throw e; return { id, ok: false, error: e.message }; } });
+    const results = [];
+    for (let i = 0; i < ids.length; i++) {
+      try { const { preflight: rep } = await scheduleChecked(ids[i], slots[i], confirm, 60e3); results.push({ id: ids[i], ok: true, at: slots[i], local: toLocalInput(slots[i], tz()), warnings: rep.warnings.map((w) => `${w.label}: ${w.detail}`) }); }
+      catch (e) { if (e.code === 'CONFIRMATION_REQUIRED') throw e; results.push({ id: ids[i], ok: false, error: e.message }); }
+    }
     return { results, warnings };
+  });
+
+  // ---------- experiments (A/B) ----------
+  const exView = (e) => ({ ...e, scheduledLocal: e.scheduledAt ? toLocalInput(e.scheduledAt, tz()) : null, variants: e.variants.map((v) => ({ ...v, post: postView(publisher.get(v.postId)) })) });
+  const compare = Object.fromEntries(Object.entries(COMPARE).map(([k, c]) => [k, c.label]));
+  r.get('/api/experiments', () => ({ experiments: experiments.list().map(exView), timezone: tz(), compare }));
+  r.post('/api/experiments', async ({ req }) => ({ experiment: exView(experiments.create(await readJson(req))) }));
+  r.get('/api/experiments/:id', ({ params }) => ({ experiment: exView(experiments.get(params.id)), timezone: tz(), compare }));
+  r.patch('/api/experiments/:id', async ({ req, params }) => ({ experiment: exView(experiments.edit(params.id, await readJson(req))) }));
+  r.delete('/api/experiments/:id', ({ params }) => { experiments.remove(params.id); return { ok: true }; });
+  r.post('/api/experiments/:id/cancel', ({ params }) => ({ experiment: exView(experiments.cancel(params.id)) }));
+  r.post('/api/experiments/:id/schedule', async ({ req, params }) => {
+    const b = await readJson(req);
+    const at = b.at ?? fromLocalInput(b.local, tz());
+    const ex = experiments.get(params.id);
+    const checks = [];
+    for (const [i, v] of ex.variants.entries()) {
+      if (!['draft', 'scheduled', 'failed', 'canceled'].includes(v.status)) continue;
+      const rep = await preflight.run(v.postId, { phase: 'schedule', at: at + i * ex.staggerMin * 60e3, ttl: 60e3 });
+      if (!rep.ok) throw new UserError(`Variation ${v.label}: ${preflight.summarize(rep)}`, rep.blocking[0].kind || 'preflight');
+      checks.push({ label: v.label, warnings: rep.warnings.map((w) => `${w.label}: ${w.detail}`) });
+    }
+    const done = experiments.schedule(params.id, at, { confirm: b.confirm });
+    return { experiment: exView(done), preflight: checks };
+  });
+  /** Take any checkpoint numbers that are due right now instead of waiting for the next background pass. */
+  r.post('/api/experiments/:id/refresh', async ({ params }) => {
+    experiments.row(params.id);
+    const meta = getMeta();
+    if (!meta) throw new UserError('Connect an Instagram account first.');
+    const { taken } = await experiments.collect(meta, { experimentId: params.id, force: true });
+    return { taken, experiment: exView(experiments.get(params.id)) };
   });
 
   // ---------- analytics ----------

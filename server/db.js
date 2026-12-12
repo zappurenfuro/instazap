@@ -48,6 +48,17 @@ CREATE TABLE IF NOT EXISTS insights(
 -- Everything already on the Instagram account, including posts made outside this app.
 -- The account's follower count over time, so a Reel can be put next to the change around its posting.
 CREATE TABLE IF NOT EXISTS follower_log(ts INTEGER PRIMARY KEY, followers INTEGER NOT NULL);
+-- A/B experiments: Reel variations that share caption, cover and time, compared at fixed ages.
+CREATE TABLE IF NOT EXISTS experiments(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'trial', graduation TEXT NOT NULL DEFAULT 'MANUAL',
+  caption TEXT NOT NULL DEFAULT '', cover_asset_id TEXT, scheduled_at INTEGER, stagger_min INTEGER NOT NULL DEFAULT 0,
+  primary_metric TEXT NOT NULL DEFAULT 'views', canceled_at INTEGER, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS experiment_variants(
+  experiment_id TEXT NOT NULL, post_id TEXT NOT NULL UNIQUE, label TEXT NOT NULL, caption TEXT,
+  PRIMARY KEY(experiment_id, label));
+CREATE TABLE IF NOT EXISTS experiment_snapshots(
+  post_id TEXT NOT NULL, hours INTEGER NOT NULL, taken_at INTEGER NOT NULL, due_at INTEGER NOT NULL,
+  metrics TEXT NOT NULL, missed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(post_id, hours));
 CREATE TABLE IF NOT EXISTS ig_media(
   id TEXT PRIMARY KEY, caption TEXT NOT NULL DEFAULT '', media_type TEXT, product_type TEXT, permalink TEXT,
   thumb_url TEXT, posted_at INTEGER, synced_at INTEGER NOT NULL);
@@ -113,6 +124,8 @@ export const DEFAULTS = {
   autoreply_api_version: 'v27.0',
   autoreply_max_per_hour: 60,
   theme: 'dark',
+  scheduler_heartbeat: 0, // set by the running app every tick; the CLI reads it to tell whether anything will publish
+  trial_cap_observed: 0, // the number of API-published Trial Reels in 24 h at which Meta last refused one (0 = never refused)
 };
 
 export function createSettings(db) {

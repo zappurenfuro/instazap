@@ -9,6 +9,8 @@ import { createAutoReply } from './autoreply.js';
 import { createSettings, openDb } from './db.js';
 import { createRouter, HttpError, sendJson, serveStatic } from './http.js';
 import { createMeta, detectAuthHost, MetaError, explain } from './meta.js';
+import { createExperiments } from './experiments.js';
+import { createPreflight } from './preflight.js';
 import { createPublicServer } from './public.js';
 import { createPublisher, ConfirmationRequired, UserError } from './publisher.js';
 import { log, redact } from './redact.js';
@@ -62,10 +64,12 @@ export function createApp({
 
   const tunnel = createTunnel({ settings, publicPort, fetchImpl, allowHttp: !!mockMetaUrl, ...tunnelOpts });
   const autoreply = createAutoReply({ db, settings, secrets, getReplyMeta, now });
+  const preflight = createPreflight({ db, settings, getMeta, tunnel, assets, dirs, now });
   const publisher = createPublisher({
-    db, settings, getMeta, tunnel, assets, dirs, now, pollMs, allowHttpUrls: !!mockMetaUrl,
+    db, settings, getMeta, tunnel, assets, dirs, now, pollMs, allowHttpUrls: !!mockMetaUrl, preflight,
     onPublished: (post) => autoreply.linkPublished(post),
   });
+  const experiments = createExperiments({ db, settings, publisher, assets, now });
 
   const jobs = new Map();
   const state = { lastTick: 0, syncing: false, followerTried: 0 };
@@ -83,7 +87,7 @@ export function createApp({
 
   // ---------- admin server ----------
   const router = createRouter();
-  const ctx = { db, settings, profiles, onSwitchProfile, syncInstagram, snapshotFollowers, secrets, assets, dirs, tunnel, publisher, autoreply, getMeta, getReplyMeta, media, jobs, state, now, publicPort, adminPort, mockMetaUrl, fetchImpl, metaOpts, startedAt };
+  const ctx = { db, settings, profiles, onSwitchProfile, syncInstagram, snapshotFollowers, secrets, assets, dirs, tunnel, publisher, preflight, experiments, autoreply, getMeta, getReplyMeta, media, jobs, state, now, publicPort, adminPort, mockMetaUrl, fetchImpl, metaOpts, startedAt };
   registerRoutes(router, ctx);
 
   const adminServer = http.createServer(async (req, res) => {
@@ -135,14 +139,16 @@ export function createApp({
   }
   const tick = () => {
     state.lastTick = now();
+    settings.set('scheduler_heartbeat', now()); // lets the CLI see that something is going to publish
     snapshotFollowers().catch((e) => log('error', 'follower count failed', e));
+    experiments.collect(getMeta()).catch((e) => log('error', 'experiment numbers failed', e));
     try { publisher.tick(); db.prepare('DELETE FROM media_links WHERE revoked=1 OR expires_at<?').run(now()); } catch (e) { log('error', 'tick failed', e); }
     // The first sync, and one a day after that, walk the whole account: Instagram's picture links expire, so older posts need refreshing too.
     if (getMeta() && now() - (settings.get('ig_synced_at') || 0) > SYNC_EVERY_MS) syncInstagram({ full: now() - (settings.get('ig_full_at') || 0) > 24 * 3600e3 }).catch((e) => { settings.set('ig_synced_at', now()); log('error', 'instagram sync failed', e); });
   };
 
   return {
-    ctx, db, settings, secrets, profiles, publisher, tunnel, autoreply, adminServer, publicServer, sessionToken, launchKey, tick,
+    ctx, db, settings, secrets, profiles, publisher, preflight, experiments, tunnel, autoreply, adminServer, publicServer, sessionToken, launchKey, tick,
     async start({ host = '127.0.0.1' } = {}) {
       await new Promise((resolve, reject) => { adminServer.once('error', reject); adminServer.listen(adminPort, host, resolve); });
       await new Promise((resolve, reject) => { publicServer.once('error', reject); publicServer.listen(publicPort, '127.0.0.1', resolve); });

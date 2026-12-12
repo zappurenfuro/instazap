@@ -64,7 +64,8 @@ export function createMockMeta({ token = 'EAAmocktokenmocktokenmocktoken', igId 
     if (req.method === 'GET' && m && !b) return ok(res, { id: m.id, permalink: m.permalink, media_product_type: 'REELS', media_type: 'VIDEO', timestamp: m.timestamp, caption: m.caption });
     if (m && b === 'insights') {
       if (!s.insightsPermission) return err(res, 403, { message: '(#10) Application does not have permission for this action', type: 'OAuthException', code: 10, fbtrace_id: 'mock' });
-      return ok(res, { data: [{ name: u.searchParams.get('metric'), values: [{ value: 42 }] }] });
+      const metric = u.searchParams.get('metric');
+      return ok(res, { data: [{ name: metric, values: [{ value: s.insights?.[a]?.[metric] ?? 42 }] }] }); // tests can set s.insights[mediaId][metric]
     }
     if (req.method === 'POST' && b === 'replies') return ok(res, { id: `r${Date.now()}` });
     if (req.method === 'POST' && a === s.igId && b === 'messages') return ok(res, { recipient_id: '1', message_id: 'm1' });

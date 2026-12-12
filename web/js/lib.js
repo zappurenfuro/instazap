@@ -56,6 +56,7 @@ const PATHS = {
   bolt: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>', play: '<polygon points="6 3 20 12 6 21 6 3"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
   help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>', down: '<path d="m6 9 6 6 6-6"/>',
+  flask: '<path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/>',
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
 };
 export function icon(name) {
@@ -198,6 +199,10 @@ export function ago(ms, now = Date.now()) {
 }
 export const empty = (ic, title, text, action) => h('div.empty', {}, icon(ic), h('b', { style: { fontWeight: 500, color: 'var(--text)' } }, title), text ? h('p', {}, text) : null, action);
 export const loading = () => h('div.row', { style: { padding: '48px', justifyContent: 'center' } }, h('span.spin'), h('span.muted', {}, 'Loading'));
+/** One line per preflight check: a dot for the result, the check, and what it found. */
+export const preflightList = (report) => h('div.stack-sm', {}, report.items.map((i) => h('div.row', { style: { alignItems: 'flex-start' } },
+  h('span.dot' + ({ pass: '.on', warn: '.warn', fail: '.bad' }[i.status] || ''), { style: { marginTop: '6px' } }),
+  h('div.grow', {}, h('div', {}, i.label), h('div.sm.muted', {}, i.detail)))));
 export const copyText = async (t) => { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { toast('Copy failed', 'err'); } };
 
 // ---------- form helpers ----------

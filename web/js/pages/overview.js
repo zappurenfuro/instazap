@@ -1,9 +1,9 @@
-import { empty, get, h, icon, kindBadge, statusBadge, thumbEl, tzFmt } from '../lib.js';
+import { empty, get, h, icon, kindBadge, preflightList, statusBadge, thumbEl, tzFmt } from '../lib.js';
 
 export default async function overview(ctx) {
   const root = ctx.root;
   async function draw() {
-    const o = await get('/api/overview');
+    const [o, pre] = await Promise.all([get('/api/overview'), get('/api/preflight').catch(() => null)]);
     const c = o.counts;
     const tz = o.timezone;
     const q = o.quota?.general;
@@ -33,7 +33,9 @@ export default async function overview(ctx) {
                 h('div.sm.muted', {}, `${q.total != null ? q.total - q.used : '?'} remaining in a rolling ${Math.round((q.windowSec || 86400) / 3600)} h window · ${o.quota.upcoming} scheduled`),
               ] : h('p.t2', {}, o.quota?.error || 'Unavailable'),
               h('hr'), h('div.row.sp', {}, h('span.t2', {}, 'Trial Reel quota'), h('span.mono', {}, `${o.quota.trial.count24h} in 24 h`)),
-              h('div.sm.muted', {}, o.quota.trial.note, o.quota.trial.freesAt ? ` The oldest leaves the 24 h window at ${tzFmt(o.quota.trial.freesAt, tz, { dateStyle: 'medium', timeStyle: 'short' })}.` : ''))),
+              h('div.sm.muted', {}, o.quota.trial.note, o.quota.trial.capObserved ? ` Meta refused a Trial Reel at ${o.quota.trial.capObserved} in 24 h; Instazap waits for a slot instead of failing.` : '', o.quota.trial.freesAt ? ` The oldest leaves the 24 h window at ${tzFmt(o.quota.trial.freesAt, tz, { dateStyle: 'medium', timeStyle: 'short' })}.` : ''))),
+          pre ? h('div.panel', {}, h('div.ph', {}, h('h2', {}, 'Before the next publish'), h('span.sm.muted', {}, pre.ok ? (pre.warnings.length ? `${pre.warnings.length} to look at` : 'All clear') : 'Blocked')),
+            h('div.pb.stack-sm', {}, preflightList(pre), pre.retryAt ? h('div.sm.muted', {}, `Instazap tries again by itself at ${tzFmt(pre.retryAt, tz, { dateStyle: 'medium', timeStyle: 'short' })}.`) : null)) : null,
           h('div.panel', {}, h('div.ph', {}, h('h2', {}, 'System')), h('div.pb.stack-sm', {}, checks.map(([l, d, ok, href]) => h('div.row', {}, h('span.dot' + (ok === true ? '.on' : ok === false ? '.bad' : '')), h('div.grow', {}, href ? h('a', { href, style: { textDecoration: 'none' } }, l) : l, h('div.sm.muted.trunc', { title: d }, d)))))))));
   }
   function row(p, tz, live) {
