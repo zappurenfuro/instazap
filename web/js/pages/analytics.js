@@ -22,6 +22,17 @@ export default async function analytics(ctx) {
   // shortcut: Meta does not say whether the skip rate arrives as 0-1 or 0-100; a value of 1 or less is read as a fraction. Check against a Reel's own numbers in the Instagram app.
   const skipPct = (v) => (v <= 1 ? v * 100 : v);
   const fmt = (m, v) => (MS.has(m.key) ? fmtMs(v) : m.key === 'reels_skip_rate' ? `${skipPct(v).toFixed(1)}%` : num(v));
+  /** Up, down or unchanged against the reading before the last refresh. Green is better, red is worse; for the skip rate lower is better. */
+  function trend(m, v) {
+    if (!v || v.error || v.value == null || !v.prev) return null;
+    const lowerIsBetter = m.key === 'reels_skip_rate', d = v.value - v.prev.value;
+    const dir = Math.abs(d) < 1e-9 ? 'same' : d > 0 ? 'up' : 'down';
+    const good = dir === 'same' ? 'same' : (dir === 'up') !== lowerIsBetter ? 'good' : 'bad';
+    const amount = MS.has(m.key) ? fmtMs(Math.abs(d)) : m.key === 'reels_skip_rate' ? `${Math.abs(skipPct(v.value) - skipPct(v.prev.value)).toFixed(1)} pt` : num(Math.abs(d));
+    const word = dir === 'same' ? 'Unchanged' : `${dir === 'up' ? 'Up' : 'Down'} ${amount}`;
+    return h(`span.trend.${good}`, { 'data-tip': `${word} since ${tzFmt(v.prev.at, data.timezone, { dateStyle: 'medium', timeStyle: 'short' })} (was ${fmt(m, v.prev.value)})`, 'aria-label': `${m.label}: ${word}` },
+      icon(dir === 'up' ? 'arrowUp' : dir === 'down' ? 'arrowDown' : 'equal'), dir === 'same' ? null : h('span.mono', {}, amount));
+  }
   const signed = (n) => (n == null ? 'not yet known' : `${n > 0 ? '+' : ''}${num(n)}`);
 
   // ----- sorting: click a column heading; Reels without a number for that column always sink to the bottom -----
@@ -75,7 +86,7 @@ export default async function analytics(ctx) {
     const v = r.insights[m.key];
     if (!v) return h('td.muted', {}, '-');
     if (v.error) return h('td.muted', { 'data-tip': v.error === 'permission' ? 'Missing instagram_manage_insights permission' : v.error }, 'n/a');
-    return h('td', {}, h('div.mono', {}, fmt(m, v.value)), max ? h('div.bar', { style: { width: '72px', marginTop: '4px' } }, h('i', { style: { width: `${Math.max(2, Math.round((v.value / max) * 100))}%` } })) : null);
+    return h('td', {}, h('div.row', { style: { gap: '8px', flexWrap: 'nowrap' } }, h('div.mono', { style: { whiteSpace: 'nowrap' } }, fmt(m, v.value)), trend(m, v)), max ? h('div.bar', { style: { width: '72px', marginTop: '4px' } }, h('i', { style: { width: `${Math.max(2, Math.round((v.value / max) * 100))}%` } })) : null);
   }
 
   // ----- one Reel in detail -----
@@ -89,7 +100,7 @@ export default async function analytics(ctx) {
         return h('div.panel', { style: { padding: '12px' } }, h('div.sm.muted', {}, m.label),
           !v ? h('div.mono.muted', { style: { fontSize: '20px', lineHeight: '28px' } }, '-')
             : v.error ? h('div.muted', { style: { lineHeight: '28px' }, 'data-tip': v.error === 'permission' ? 'Missing instagram_manage_insights permission' : v.error }, 'n/a')
-              : h('div.mono', { style: { fontSize: '20px', lineHeight: '28px' } }, fmt(m, v.value)));
+              : h('div.row', { style: { gap: '8px', alignItems: 'baseline' } }, h('div.mono', { style: { fontSize: '20px', lineHeight: '28px' } }, fmt(m, v.value)), trend(m, v)));
       })),
       r.followers ? h('div.panel', { style: { padding: '12px' } }, h('div.sm.muted', {}, 'Account followers around this Reel'),
         h('div.row.wrap', { style: { gap: '24px', marginTop: '4px' } }, [['When posted', num(r.followers.before)], ['After 24 hours', signed(r.followers.gain24h)], ['After 7 days', signed(r.followers.gain7d)]].map(([k, x]) => h('div', {}, h('div.sm.muted', {}, k), h('div.mono', { style: { fontSize: '16px', lineHeight: '24px' } }, x)))),
@@ -146,7 +157,7 @@ export default async function analytics(ctx) {
           h('tbody', {}, sorted().map((r) => h('tr', { style: { cursor: 'pointer' }, tabindex: 0, 'aria-label': `Open analytics for ${(r.caption || 'Reel').slice(0, 40)}`, onclick: () => showDetail(r), onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) showDetail(r); } },
             h('td', {}, h('div.row', {}, thumbEl(r), h('div', { style: { minWidth: 0 } }, h('div.trunc', { style: { maxWidth: '240px' } }, r.caption || 'No caption'), h('div.row.sm', { style: { gap: '8px' } }, kindBadge(r), h('span.muted', {}, tzFmt(r.publishedAt, data.timezone, { dateStyle: 'medium' }))), h('div.sm.muted', {}, r.fetchedAt ? `Updated ${ago(r.fetchedAt)}` : 'Not fetched yet')))),
             ...metrics.map((m) => cell(r, m, Math.max(...data.reels.map((x) => x.insights[m.key]?.value || 0))))))))),
-      h('p.sm.muted', {}, 'Meta can delay metrics by up to 48 hours. A dash means not fetched yet; n/a means Meta refused that metric for this Reel. Nothing is estimated or filled in. Skip rate is the share of views that left in the first 3 seconds (Meta calls it estimated). Click a Reel for its full numbers.')));
+      h('p.sm.muted', {}, 'Meta can delay metrics by up to 48 hours. A dash means not fetched yet; n/a means Meta refused that metric for this Reel. Nothing is estimated or filled in. The arrow next to a number compares it with the reading before the last refresh: green is better, red is worse, grey is unchanged (for skip rate, lower is better). Skip rate is the share of views that left in the first 3 seconds (Meta calls it estimated). Click a Reel for its full numbers.')));
     const now = root.querySelector('.tpanel');
     if (keep && now) [now.scrollLeft, now.scrollTop] = keep;
     paintDetail();
