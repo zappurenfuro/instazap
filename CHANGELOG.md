@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1
 
 - Fix: the Trial Reel cap Instazap learns from a refusal is now only held for 24 hours. Meta's cap is not a constant (one account was refused at 18 Trial Reels in a day, then at 10 the next), so a number learned once could have blocked posts Meta would accept. After 24 h Meta decides again.
 
