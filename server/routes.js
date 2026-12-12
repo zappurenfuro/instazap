@@ -67,7 +67,7 @@ export function registerRoutes(r, ctx) {
       publishedAt: p.published_at, mediaId: p.media_id, permalink: p.permalink, containerId: p.container_id,
       step: p.step, progress: p.progress, error: parse(p.error), verifyOnly: !!p.verify_only, waitingUntil: p.status === 'scheduled' && p.next_check_at && p.step === WAIT_STEP ? p.next_check_at : null,
       asset: assetView(a), coverAssetId: p.cover_asset_id, thumbAssetId: cover?.thumb ? cover.id : a?.thumb ? a.id : null, batchId: p.batch_id, campaignId: camp?.id || null,
-      requestedTrial: p.kind === 'trial', experiment: experiments.ofPost(p.id),
+      requestedTrial: p.kind === 'trial', experiment: experiments.ofPost(p.id), removedOnInstagram: !!(p.media_id && isGone.get(p.media_id)),
       // Meta documents no field that reveals trial status, so this can never be "confirmed".
       verifiedTrial: p.kind === 'trial' ? 'unverifiable' : null,
       createdAt: p.created_at, updatedAt: p.updated_at,
@@ -79,6 +79,7 @@ export function registerRoutes(r, ctx) {
     }
     return v;
   }
+  const isGone = db.prepare('SELECT 1 FROM ig_gone WHERE media_id=?');
   /** A post that exists on Instagram but was not made here. Read-only. */
   const igView = (r) => ({
     id: `ig:${r.id}`, source: 'instagram', status: 'published', kind: 'instagram', typeLabel: typeLabel(r), caption: r.caption, mediaId: r.id,
@@ -178,7 +179,7 @@ export function registerRoutes(r, ctx) {
   r.post('/api/connection/disconnect', () => {
     secrets.delete('publish_token');
     for (const k of ['ig_user_id', 'ig_username', 'ig_picture', 'token_info', 'ig_synced_at', 'ig_full_at']) settings.reset(k);
-    db.exec('DELETE FROM ig_media; DELETE FROM follower_log;'); // they belong to the account that was just disconnected
+    db.exec('DELETE FROM ig_media; DELETE FROM ig_gone; DELETE FROM follower_log;'); // they belong to the account that was just disconnected
     return connection();
   });
 
@@ -329,7 +330,7 @@ export function registerRoutes(r, ctx) {
   });
   r.post('/api/instagram/sync', async () => {
     const res = await ctx.syncInstagram({ full: true });
-    return { ...(res || { count: 0, complete: false, busy: true }), syncedAt: settings.get('ig_synced_at'), total: db.prepare('SELECT COUNT(*) c FROM ig_media').get().c };
+    return { ...(res || { count: 0, complete: false, busy: true }), gone: db.prepare('SELECT COUNT(*) c FROM ig_gone').get().c, syncedAt: settings.get('ig_synced_at'), total: db.prepare('SELECT COUNT(*) c FROM ig_media').get().c };
   });
   r.post('/api/posts', async ({ req }) => ({ post: postView(publisher.createDraft(await readJson(req))) }));
   r.get('/api/posts/:id', ({ params }) => ({ post: postView(must(params.id), true) }));
@@ -344,7 +345,11 @@ export function registerRoutes(r, ctx) {
     if (before.status === 'scheduled' && 'scheduled_at' in f) report = (await scheduleChecked(p.id, f.scheduled_at, body.confirm)).preflight; // moving a schedule keeps it scheduled
     return { post: postView(publisher.get(params.id)), preflight: report };
   });
-  r.delete('/api/posts/:id', ({ params }) => { publisher.remove(params.id); return { ok: true }; });
+  r.delete('/api/posts/:id', ({ params }) => {
+    if (experiments.ofPost(params.id)) throw new UserError('This post is a variation of an experiment. Delete the experiment instead.');
+    publisher.remove(params.id);
+    return { ok: true };
+  });
   /** Preflight first (it refuses what can never work and reports what might not), then the real schedule. */
   async function scheduleChecked(id, at, confirm, ttl = 0) {
     must(id);
@@ -377,6 +382,7 @@ export function registerRoutes(r, ctx) {
 
   r.post('/api/posts/bulk', async ({ req }) => {
     const { ids, patch } = await readJson(req);
+    if (!Array.isArray(ids) || ids.length > 500) throw new HttpError(400, 'Give a list of post ids');
     const f = {};
     for (const [k, to] of [['caption', 'caption'], ['kind', 'kind'], ['graduation', 'graduation'], ['shareToFeed', 'share_to_feed'], ['coverAssetId', 'cover_asset_id']]) if (patch && k in patch) f[to] = patch[k];
     const results = ids.map((id) => { try { publisher.edit(id, f); return { id, ok: true }; } catch (e) { return { id, ok: false, error: e.message }; } });
@@ -433,7 +439,7 @@ export function registerRoutes(r, ctx) {
   // ---------- analytics ----------
   /** Reels on the account: published from here, plus the ones that already existed. Newest first. */
   const reelRows = (limit) => [
-    ...db.prepare("SELECT * FROM posts WHERE status='published' AND media_id IS NOT NULL ORDER BY published_at DESC LIMIT ?").all(limit).map((p) => postView(p)),
+    ...db.prepare("SELECT * FROM posts WHERE status='published' AND media_id IS NOT NULL AND media_id NOT IN (SELECT media_id FROM ig_gone) ORDER BY published_at DESC LIMIT ?").all(limit).map((p) => postView(p)),
     ...db.prepare(`SELECT * FROM ig_media WHERE product_type='REELS' AND ${NOT_OURS} ORDER BY posted_at DESC LIMIT ?`).all(limit).map(igView),
   ].sort((a, b) => (b.publishedAt || 0) - (a.publishedAt || 0)).slice(0, limit);
   // The refresh runs here on the server, one Reel at a time, so it carries on when the page is closed or another page is open.

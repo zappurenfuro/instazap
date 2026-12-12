@@ -60,6 +60,7 @@ export function createMockMeta({ token = 'EAAmocktokenmocktokenmocktoken', igId 
       c.polls++;
       return ok(res, { id: a, status_code: c.error ? 'ERROR' : c.published ? 'PUBLISHED' : c.polls > s.processPolls ? 'FINISHED' : 'IN_PROGRESS' });
     }
+    if (req.method === 'GET' && s.gone?.has(a)) return err(res, 400, { message: `Unsupported get request. Object with ID '${a}' does not exist, cannot be loaded due to missing permissions, or does not support this operation`, type: 'GraphMethodException', code: 100, error_subcode: 33, fbtrace_id: 'mock' });
     const m = s.media.find((x) => x.id === a);
     if (req.method === 'GET' && m && !b) return ok(res, { id: m.id, permalink: m.permalink, media_product_type: 'REELS', media_type: 'VIDEO', timestamp: m.timestamp, caption: m.caption });
     if (m && b === 'insights') {

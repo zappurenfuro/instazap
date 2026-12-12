@@ -238,7 +238,7 @@ export function createExperiments({ db, settings, publisher, assets, now = Date.
     let taken = 0;
     try {
       const vs = db.prepare(`SELECT v.experiment_id eid, p.id pid, p.media_id mid, p.published_at pub FROM experiment_variants v JOIN posts p ON p.id=v.post_id
-        WHERE p.status='published' AND p.media_id IS NOT NULL AND p.published_at IS NOT NULL${experimentId ? ' AND v.experiment_id=?' : ''}`).all(...(experimentId ? [experimentId] : []));
+        WHERE p.status='published' AND p.media_id IS NOT NULL AND p.media_id NOT IN (SELECT media_id FROM ig_gone) AND p.published_at IS NOT NULL${experimentId ? ' AND v.experiment_id=?' : ''}`).all(...(experimentId ? [experimentId] : []));
       const put = db.prepare('INSERT OR IGNORE INTO experiment_snapshots(post_id,hours,taken_at,due_at,metrics,missed) VALUES(?,?,?,?,?,?)');
       for (const v of vs) {
         const have = new Set(db.prepare('SELECT hours FROM experiment_snapshots WHERE post_id=?').all(v.pid).map((r) => r.hours));

@@ -119,7 +119,7 @@ export function createApp({
       if (res.headersSent) { res.destroy(); return; }
       const map = e instanceof HttpError ? [e.status, e.code]
         : e instanceof ConfirmationRequired ? [409, e.code]
-          : e instanceof UserError ? [400, e.kind]
+          : e instanceof UserError || e?.userFacing ? [400, e.kind]
             : e instanceof MetaError ? [502, e.kind]
               : [500, 'internal'];
       if (map[0] === 500) log('error', e);

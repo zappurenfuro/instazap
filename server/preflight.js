@@ -179,7 +179,7 @@ export function createPreflight({ db, settings, getMeta = () => null, tunnel = n
     if (!post.asset_id) return null;
     const ids = sameFile(post.asset_id);
     // Variations of one experiment are meant to look alike; a different cover is a different post.
-    const twins = db.prepare(`SELECT id, status, published_at, scheduled_at, caption FROM posts WHERE id<>? AND asset_id IN (${ids.map(() => '?').join(',')}) AND kind=? AND cover_asset_id IS ? AND status NOT IN ('draft','canceled','failed')
+    const twins = db.prepare(`SELECT id, status, published_at, scheduled_at, caption FROM posts WHERE id<>? AND asset_id IN (${ids.map(() => '?').join(',')}) AND kind=? AND cover_asset_id IS ? AND status NOT IN ('draft','canceled','failed') AND COALESCE(media_id,'') NOT IN (SELECT media_id FROM ig_gone)
       AND id NOT IN (SELECT v2.post_id FROM experiment_variants v1 JOIN experiment_variants v2 ON v1.experiment_id=v2.experiment_id WHERE v1.post_id=?)`).all(post.id, ...ids, post.kind, post.cover_asset_id ?? null, post.id)
       .filter((t) => norm(t.caption) === norm(post.caption));
     const live = twins.find((t) => t.status !== 'scheduled' && now() - (t.published_at || now()) < 3 * DAY);

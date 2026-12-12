@@ -79,7 +79,7 @@ a { color: inherit; }
 .cols-3 { grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); }
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
 .stat { padding: 16px; } .stat .v { font: 500 28px/32px var(--mono); font-feature-settings: "tnum"; margin-top: 4px; } .stat .l { color: var(--text2); font-size: 13px; }
-.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; } .stack-sm { display: grid; gap: 8px; } .row { display: flex; align-items: center; gap: 8px; } .row.sp { justify-content: space-between; } .wrap { flex-wrap: wrap; } .grow { flex: 1; min-width: 0; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; } .stack-sm { display: grid; gap: 8px; align-content: start; } .row { display: flex; align-items: center; gap: 8px; } .row.sp { justify-content: space-between; } .wrap { flex-wrap: wrap; } .grow { flex: 1; min-width: 0; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
 
 /* controls */
@@ -195,7 +195,7 @@ table.t .r { text-align: right; }
 .cal .day.over { background: var(--accent-soft); } .cal .day.today .dn { color: var(--accent); }
 .dn { font: 12px/16px var(--mono); }
 .chip { display: flex; gap: 8px; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--raised); font-size: 12px; cursor: grab; border-left: 2px solid var(--muted); }
-.chip.trial { border-left-color: var(--accent); } .chip.published { border-left-color: var(--pos); opacity: .8; cursor: pointer; } .chip.failed { border-left-color: var(--neg); }
+.chip.trial { border-left-color: var(--accent); } .chip.published { border-left-color: var(--pos); opacity: .8; cursor: pointer; } .chip.failed, .chip.canceled { border-left-color: var(--neg); } .chip.canceled { opacity: .7; }
 .chip:active { cursor: grabbing; } .chip.failed, .chip.canceled { cursor: pointer; } .field > .seg { justify-self: start; }
 
 /* misc */

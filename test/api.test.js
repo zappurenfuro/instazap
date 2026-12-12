@@ -255,3 +255,36 @@ test('public port survives a malformed request line; internal addresses are refu
   assert.equal((await t.api('PUT', '/api/settings', { constructor: 1 })).status, 400);
   await t.close();
 });
+
+test('malformed input is a 400, never a 500 or a crash', async () => {
+  const t = await makeApp(); t.connect();
+  const raw = (method, path, body) => fetch(`${t.base}${path}`, { method, headers: { cookie: `iz=${t.app.sessionToken}`, 'x-instazap': '1', 'content-type': 'application/json' }, body });
+  for (const body of ['null', '[]', '"text"', '7', '{bad']) assert.equal((await raw('POST', '/api/posts', body)).status, 400, `body ${body}`);
+  assert.equal((await raw('PATCH', '/api/posts/nope', 'null')).status, 400);
+  assert.equal((await raw('GET', '/api/posts/%')).status, 400, 'a malformed percent escape in the address');
+  assert.equal((await raw('GET', '/api/experiments/%ZZ')).status, 400);
+  assert.equal((await raw('POST', '/api/posts/bulk', '{}')).status, 400, 'ids missing');
+  assert.equal((await raw('POST', '/api/posts/bulk', '{"ids":"abc"}')).status, 400);
+  assert.equal((await t.api('GET', '/api/preflight?local=zzz')).status, 400, 'an unreadable date');
+  const p = t.app.publisher.createDraft({ caption: 'x' });
+  assert.equal((await t.api('POST', `/api/posts/${p.id}/schedule`, { local: 'not a date' })).status, 400);
+  await t.close();
+});
+
+test('a canceled post can be deleted; a published one or an experiment variation cannot', async () => {
+  const t = await makeApp(); t.connect(); t.app.settings.set('live_confirmed_at', Date.now());
+  const up = await rawUpload(t, makeFixtures().good);
+  const mk = () => t.app.publisher.createDraft({ asset_id: up.body.id, caption: 'x', kind: 'reel' });
+  const a = mk(); t.app.publisher.schedule(a.id, Date.now() + 3600e3, { confirm: 'PUBLISH' }); t.app.publisher.cancel(a.id);
+  assert.equal((await t.api('GET', `/api/posts/${a.id}`)).body.post.status, 'canceled');
+  assert.equal((await t.api('DELETE', `/api/posts/${a.id}`)).status, 200);
+  assert.equal((await t.api('GET', `/api/posts/${a.id}`)).status, 404);
+  const b = mk(); t.app.db.prepare("UPDATE posts SET status='published', media_id='m1' WHERE id=?").run(b.id);
+  assert.equal((await t.api('DELETE', `/api/posts/${b.id}`)).status, 400);
+  const up2 = await rawUpload(t, makeFixtures().good);
+  const ex = await t.api('POST', '/api/experiments', { name: 'e', assetIds: [up.body.id, up2.body.id], caption: 'c', kind: 'reel' });
+  const v = ex.body.experiment.variants[0].postId;
+  const del = await t.api('DELETE', `/api/posts/${v}`);
+  assert.equal(del.status, 400); assert.match(del.body.error.message, /experiment/i);
+  await t.close();
+});

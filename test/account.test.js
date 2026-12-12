@@ -265,3 +265,27 @@ test('follower readings: taken on refresh, matched to each Reel as before/24 h/7
   assert.equal(t.app.db.prepare('SELECT COUNT(*) c FROM follower_log').get().c, 0);
   await t.close();
 });
+
+test('posts deleted on Instagram leave the import, and ones published from here are marked deleted and left out of analytics', async () => {
+  const t = await makeApp(); t.connect();
+  t.meta.state.media.push({ id: 'phone1', caption: 'phone one', timestamp: '2025-06-01T10:00:00+0000', permalink: 'https://www.instagram.com/reel/phone1/' }, { id: 'phone2', caption: 'phone two', timestamp: '2025-06-02T10:00:00+0000', permalink: 'https://www.instagram.com/reel/phone2/' });
+  const up = await rawUpload(t, makeFixtures().good);
+  const mk = (caption, media) => { const p = t.app.publisher.createDraft({ asset_id: up.body.id, caption, kind: 'reel' }); t.app.db.prepare("UPDATE posts SET status='published', media_id=?, published_at=? WHERE id=?").run(media, Date.now(), p.id); if (!t.meta.state.media.some((m) => m.id === media)) t.meta.state.media.push({ id: media, caption, timestamp: new Date().toISOString(), permalink: `https://www.instagram.com/reel/${media}/` }); return p; };
+  const keep = mk('stays', 'mine1'), drop = mk('deleted later', 'mine2');
+  assert.equal((await t.api('POST', '/api/instagram/sync')).body.gone, 0);
+  // the account owner deletes one phone post and one Instazap post in the Instagram app
+  t.meta.state.media = t.meta.state.media.filter((m) => !['phone2', 'mine2'].includes(m.id)); t.meta.state.gone = new Set(['phone2', 'mine2']);
+  const s = await t.api('POST', '/api/instagram/sync');
+  assert.equal(s.status, 200); assert.equal(s.body.gone, 1);
+  const all = (await t.api('GET', '/api/posts?filter=all')).body.posts;
+  assert.equal(all.some((p) => p.id === 'ig:phone2'), false, 'the imported one is gone');
+  assert.equal(all.some((p) => p.id === 'ig:phone1'), true);
+  assert.equal(all.find((p) => p.id === drop.id).removedOnInstagram, true); assert.equal(all.find((p) => p.id === keep.id).removedOnInstagram, false);
+  const reels = (await t.api('GET', '/api/analytics')).body.reels.map((r) => r.mediaId);
+  assert.ok(reels.includes('mine1') && !reels.includes('mine2'), 'no insights are requested for a deleted post');
+  // an Instagram error that is not "does not exist" never marks anything
+  t.meta.state.gone = new Set(); t.meta.state.token = 'revoked-token-so-everything-fails';
+  await t.api('POST', '/api/instagram/sync').catch(() => {});
+  assert.equal(t.app.db.prepare('SELECT COUNT(*) c FROM ig_gone').get().c, 1, 'unchanged');
+  await t.close();
+});

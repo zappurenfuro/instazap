@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS experiment_variants(
 CREATE TABLE IF NOT EXISTS experiment_snapshots(
   post_id TEXT NOT NULL, hours INTEGER NOT NULL, taken_at INTEGER NOT NULL, due_at INTEGER NOT NULL,
   metrics TEXT NOT NULL, missed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(post_id, hours));
+CREATE TABLE IF NOT EXISTS ig_gone(media_id TEXT PRIMARY KEY, seen_at INTEGER NOT NULL); -- Reels published from here that Instagram no longer returns (deleted there)
 CREATE TABLE IF NOT EXISTS ig_media(
   id TEXT PRIMARY KEY, caption TEXT NOT NULL DEFAULT '', media_type TEXT, product_type TEXT, permalink TEXT,
   thumb_url TEXT, posted_at INTEGER, synced_at INTEGER NOT NULL);
