@@ -125,6 +125,7 @@ export const DEFAULTS = {
   autoreply_max_per_hour: 60,
   theme: 'dark',
   scheduler_heartbeat: 0, // set by the running app every tick; the CLI reads it to tell whether anything will publish
+  trial_cap_at: 0, // when that refusal happened; the number is only trusted for 24 h after it
   trial_cap_observed: 0, // the number of API-published Trial Reels in 24 h at which Meta last refused one (0 = never refused)
 };
 

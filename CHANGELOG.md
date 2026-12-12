@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix: the Trial Reel cap Instazap learns from a refusal is now only held for 24 hours. Meta's cap is not a constant (one account was refused at 18 Trial Reels in a day, then at 10 the next), so a number learned once could have blocked posts Meta would accept. After 24 h Meta decides again.
+
 ## 1.2.0
 
 - A/B experiments (new Experiments page): 2 to 6 Reel variations share a caption, cover and start time, as Trial or regular Reels. Instagram insights are read at 1, 6, 24 and 48 hours after each Reel is published, and the page names the leading variation with the real numbers behind it. A missed reading is marked missed, never back-filled. Uses only what Instagram returns.

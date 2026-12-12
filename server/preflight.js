@@ -31,17 +31,19 @@ export function createPreflight({ db, settings, getMeta = () => null, tunnel = n
   /** Meta just refused a Trial Reel: the count in the last 24 h is the cap this account is held to. */
   function noteTrialRefusal() {
     const n = trialTimes(now()).length;
-    if (n > 0) settings.set('trial_cap_observed', n);
+    if (n > 0) { settings.set('trial_cap_observed', n); settings.set('trial_cap_at', now()); }
     return n;
   }
+  /** The cap Meta last enforced, trusted for 24 h after that refusal only. It is not a constant: one account was refused at 18 and, a day later, at 10. Past that, Meta decides again. */
+  const learnedCap = (ref = now()) => (ref - settings.get('trial_cap_at') < DAY ? settings.get('trial_cap_observed') : 0);
   /** A Trial Reel got through with more already published than the cap we believed in: the cap was higher. */
   function noteTrialSuccess() {
-    const n = trialTimes(now()).length, cap = settings.get('trial_cap_observed');
+    const n = trialTimes(now()).length, cap = learnedCap();
     if (cap && n > cap) settings.set('trial_cap_observed', n);
   }
   /** When the next Trial Reel slot opens, from the account's own history; null when it cannot be told. */
   function trialFreesAt(extra = 0) {
-    const cap = settings.get('trial_cap_observed'), t = trialTimes(now());
+    const cap = learnedCap(), t = trialTimes(now());
     const need = t.length + extra + 1 - cap;
     return cap && need > 0 && need <= t.length ? t[need - 1] + DAY + MIN : null;
   }
@@ -85,14 +87,14 @@ export function createPreflight({ db, settings, getMeta = () => null, tunnel = n
     const ahead = phase === 'publish'
       ? db.prepare("SELECT COUNT(*) c FROM posts WHERE kind='trial' AND status IN ('ready_to_publish','publishing') AND id<>?").get(post.id).c
       : db.prepare("SELECT COUNT(*) c FROM posts WHERE kind='trial' AND status='scheduled' AND id<>? AND scheduled_at>? AND scheduled_at<=?").get(post.id, ref - DAY, ref).c;
-    const used = published + ahead, cap = settings.get('trial_cap_observed');
-    if (!cap) return item('trial_cap', label, 'pass', `${used} Trial Reels in the 24 h before this one. Meta does not publish its cap; Instazap learns it from the first refusal.`);
+    const used = published + ahead, cap = learnedCap(ref);
+    if (!cap) return item('trial_cap', label, 'pass', `${used} Trial Reels in the 24 h before this one. Meta does not publish its cap and it changes; Instazap only holds back for 24 h after Meta refuses one.`);
     if (used + 1 > cap) {
       const freesAt = phase === 'publish' ? trialFreesAt(ahead) : null;
       return item('trial_cap', label, 'fail', `Meta refused a Trial Reel once ${cap} had been published in 24 h, and ${used} already count here${freesAt ? `; the next slot opens at ${day(freesAt)}` : ''}.`,
         { kind: 'trial_quota', temporary: true, retryAt: freesAt || now() + 30 * MIN, definite: !!freesAt }); // definite: the slot opens at a known time, so waiting for it is not a guess
     }
-    return item('trial_cap', label, 'pass', `${used} of ${cap} Trial Reels used in the 24 h window (the cap Meta last enforced)`);
+    return item('trial_cap', label, 'pass', `${used} of ${cap} Trial Reels used in the 24 h window (where Meta last refused one)`);
   }
 
   async function tunnelCheck({ phase, recover }) {
@@ -212,5 +214,5 @@ export function createPreflight({ db, settings, getMeta = () => null, tunnel = n
   }
   const summarize = (report) => report.blocking.map((i) => `${i.label}: ${i.detail}`).join(' ');
 
-  return { run, summarize, noteTrialRefusal, noteTrialSuccess, trialFreesAt };
+  return { run, summarize, noteTrialRefusal, noteTrialSuccess, trialFreesAt, learnedCap };
 }
