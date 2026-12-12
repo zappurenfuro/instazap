@@ -157,11 +157,11 @@ test('tunnel: one that is not running is started before publishing, and the repo
   await t.close();
 });
 
-test('API: scheduling returns the preflight, refuses what can never publish, and an unconverted video is only a warning', async () => {
+test('API: scheduling returns the preflight, refuses what can never publish, and a video that needs converting is fine when auto-convert is on', async () => {
   const { t, mk } = await setup({ upload: 'bad' });
   const p = mk();
   let r = await t.api('POST', `/api/posts/${p.id}/schedule`, { at: Date.now() + 3600e3 });
-  assert.equal(r.status, 200, JSON.stringify(r.body)); assert.ok(r.body.preflight.warnings.some((w) => /re-encoded/.test(w.detail)));
+  assert.equal(r.status, 200, JSON.stringify(r.body)); assert.ok(r.body.preflight.items.some((i) => i.id === 'video' && i.status === 'pass' && /re-encoded/.test(i.detail)), 'said, but not a warning');
   t.app.settings.set('auto_convert', false);
   r = await t.api('POST', `/api/posts/${mk().id}/schedule`, { at: Date.now() + 3600e3 });
   assert.equal(r.status, 400); assert.match(r.body.error.message, /re-encoding/);

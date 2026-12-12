@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A/B experiments (new Experiments page): 2 to 6 Reel variations share a caption, cover and start time, as Trial or regular Reels. Instagram insights are read at 1, 6, 24 and 48 hours after each Reel is published, and the page names the leading variation with the real numbers behind it. A missed reading is marked missed, never back-filled. Uses only what Instagram returns.
+- Preflight checks when scheduling and right before publishing: account and token, quota, Trial Reel limit (learned from Meta's first refusal), tunnel, video, caption, disk space, scheduler and duplicates. Temporary problems recover by themselves: the tunnel is started, a quota or Trial Reel limit makes a scheduled post wait (up to 6 h, 36 h when the slot time is known) instead of failing. A Reel is never published twice. Overview shows the checks; the Publisher has Run checks.
+- Command line: `list`, `show`, `edit`, `reschedule`, `duplicate`, `cancel`, `bulk`, `preflight` and `experiment`, and `--json` on every command for scripts and AI agents.
+- No data changes: three new tables are added alongside the existing ones, so existing accounts, tokens and posts are untouched and an older version still opens the database.
+
 ## 1.1.3
 
 - Fix: when Meta refuses a Trial Reel because its API cap is reached (error 2207078), the publish now fails once with Meta's message instead of being re-sent four times as "ambiguous". The Overview quota card counts Trial Reels published in the last 24 h and shows when the oldest leaves the window.

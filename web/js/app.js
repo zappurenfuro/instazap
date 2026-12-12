@@ -1,7 +1,7 @@
 import { confirmDialog, get, h, icon, menu, modal, fail, loading, post, sleep } from './lib.js';
 
 const PAGES = [
-  ['overview', 'Overview', 'overview', 'o'], ['publisher', 'Publisher', 'upload', 'p'], ['planner', 'Planner', 'calendar', 'l'],
+  ['overview', 'Overview', 'overview', 'o'], ['publisher', 'Publisher', 'upload', 'p'], ['experiments', 'Experiments', 'flask', 'x'], ['planner', 'Planner', 'calendar', 'l'],
   ['drafts', 'Drafts', 'file', 'd'], ['history', 'Publishing History', 'history', 'h'], ['analytics', 'Analytics', 'chart', 'a'],
   ['auto-reply', 'Auto-Reply', 'reply', 'r'], ['auto-dm', 'Auto-DM', 'send', 'm'], ['settings', 'Settings', 'settings', 's'], ['help', 'Help', 'help', 'e'],
 ];
@@ -119,7 +119,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 function showHelp() {
-  const rows = [['g then o / p / l / d / h / a / r / m / s / e', 'Go to Overview, Publisher, Planner, Drafts, History, Analytics, Auto-Reply, Auto-DM, Settings, Help'], ['n', 'New video (Publisher)'], ['Ctrl+S', 'Save draft (Publisher)'], ['Ctrl+Enter', 'Publish now (Publisher)'], ['Right-click', 'Context menu on posts'], ['Esc', 'Close dialog'], ['?', 'This help']];
+  const rows = [['g then o / p / x / l / d / h / a / r / m / s / e', 'Go to Overview, Publisher, Experiments, Planner, Drafts, History, Analytics, Auto-Reply, Auto-DM, Settings, Help'], ['n', 'New video (Publisher)'], ['Ctrl+S', 'Save draft (Publisher)'], ['Ctrl+Enter', 'Publish now (Publisher)'], ['Right-click', 'Context menu on posts'], ['Esc', 'Close dialog'], ['?', 'This help']];
   modal({ title: 'Keyboard shortcuts', body: h('div.stack-sm', {}, rows.map(([k, d]) => h('div.row.sp', {}, h('span.t2', {}, d), h('kbd', {}, k)))), actions: [{ label: 'Close', cls: 'primary' }] });
 }
 

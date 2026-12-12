@@ -133,7 +133,7 @@ export function createPreflight({ db, settings, getMeta = () => null, tunnel = n
     if (!res.ok) {
       const why = res.issues.filter((i) => i.severity === 'error').map((i) => i.message).join('; ');
       return settings.get('auto_convert')
-        ? item('video', label, 'warn', `It will be ${res.needs === 'remux' ? 'repackaged' : 're-encoded'} first (${why}).`, { recovered: false })
+        ? item('video', label, 'pass', `It will be ${res.needs === 'remux' ? 'repackaged' : 're-encoded'} first (${why}).`, { recovered: false })
         : item('video', label, 'fail', `Video needs ${res.needs === 'remux' ? 'repackaging' : 're-encoding'} (${why}). Enable automatic conversion in Settings or convert it yourself.`, { kind: 'format' });
     }
     return item('video', label, 'pass', `${info.video.width}x${info.video.height}, ${Math.round(info.duration)} s, ready for Instagram as it is`);

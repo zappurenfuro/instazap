@@ -16,6 +16,8 @@
 - **Local uploads**: drag and drop, several videos at once, ffprobe checks against Instagram's specs, and conversion only when a file needs it (NVENC on NVIDIA GPUs, CPU otherwise).
 - **Planner and scheduler**: calendar and queue views, drag-to-reschedule, drafts, bulk scheduling across days, a time zone you choose (default Asia/Jakarta) and a persistent scheduler with a missed-schedule policy.
 - **Safe publishing**: every step is saved, so a restart resumes where it stopped. An ambiguous publish is checked against your recent Instagram posts before anything is retried, so a Reel is never posted twice.
+- **A/B experiments**: post two to six variations of a Reel with a shared caption, cover and start time (Trial or regular), read each one's Instagram insights at 1, 6, 24 and 48 hours, and see which is ahead and why, with the real numbers.
+- **Preflight checks** when you schedule and again right before publishing: token, quota, Trial Reel limit, tunnel, video, disk space, scheduler and duplicates. Temporary problems are retried or waited out; a Reel is never posted twice.
 - **Live quota meter, publishing history and analytics** (Instagram insights, with a clear explanation when the permission is missing).
 - **Optional auto-reply and auto-DM** for comments. It uses the account you connected (or a separate token if you prefer) and only asks for your app secret. Off by default; switching it on or off never touches your Meta subscriptions.
 - **Your whole account, not just new posts**: existing Instagram posts are imported (read-only) into History, Analytics and the Auto-Reply target list. A custom cover is shown everywhere in the app.
@@ -93,6 +95,57 @@ launch\instazap-cli.cmd status <post id>
 ```
 
 Running `post` with `--now` or `--at` counts as the one-time live-publish confirmation, so no word has to be typed. Without them it only saves a draft. Other options: `--cover image.jpg`, `--feed`, `--reply`, `--dm`, `--exact`.
+
+### Managing posts
+
+```powershell
+launch\instazap-cli.cmd list                              # scheduled posts, soonest first (--status draft|scheduled|published|failed|canceled|all, --limit N)
+launch\instazap-cli.cmd show <id>                         # one post with its timeline
+launch\instazap-cli.cmd edit <id> --caption "new" --cover new.jpg --trial --graduation SS_PERFORMANCE
+launch\instazap-cli.cmd edit <id> --regular --feed --no-cover --video other.mp4
+launch\instazap-cli.cmd reschedule <id> --at 2026-12-21T09:30     # or --shift +90m / -2h / +1d, or --now
+launch\instazap-cli.cmd duplicate <id> --caption "variant" --at 2026-12-22T18:00
+launch\instazap-cli.cmd cancel <id> [<id> ...]
+launch\instazap-cli.cmd preflight [<id>]                  # the checks that need no account token; the app runs the rest
+```
+
+Ids may be shortened to any unique start of 6 or more characters. `edit` takes the same time options as `reschedule`; a draft given a time becomes scheduled.
+
+### Bulk changes
+
+```powershell
+launch\instazap-cli.cmd bulk edit --status scheduled --from 2026-12-20T00:00 --to 2026-12-27T23:59 --caption-file new.txt --trial
+launch\instazap-cli.cmd bulk reschedule --ids a1b2c3d4,e5f6a7b8 --shift +1d
+launch\instazap-cli.cmd bulk reschedule --status scheduled --at 2026-12-20T18:00 --every 6h   # re-space them in order
+launch\instazap-cli.cmd bulk duplicate --ids a1b2c3d4 --caption "second take"
+launch\instazap-cli.cmd bulk cancel --status scheduled --dry-run                              # preview, change nothing
+```
+
+Select posts with `--ids` or `--status` plus an optional `--from/--to` window. Each post gets its own result, so one refusal does not stop the rest.
+
+### JSON for agents
+
+Add `--json` to any command. Stdout is exactly one document: `{"ok": true, "command": "list", "result": ..., "messages": [...]}` with the post, posts or per-id `results`. On failure it is `{"ok": false, "error": {"message": "...", "kind": "usage|user|..."}}` and the exit code is 1. `ok` is also false when a post is `failed` or `canceled`, or any per-id result failed. Times are shown in the app time zone as `scheduledLocal` and as UTC epoch milliseconds in `scheduledAt`.
+
+### Experiments
+
+```powershell
+launch\instazap-cli.cmd experiment create --name "Hook test" --variant a.mp4 --variant b.mp4 --caption "shared" --trial --stagger 10 --primary views --at 2026-12-20T18:00
+launch\instazap-cli.cmd experiment list
+launch\instazap-cli.cmd experiment show <id>        # (alias: compare) checkpoints, result and the reasons
+launch\instazap-cli.cmd experiment edit <id> --caption "new" --primary reach
+launch\instazap-cli.cmd experiment cancel <id>
+```
+
+`--variant` is repeatable (2 to 6); `--variant-caption` gives a variation its own caption. The numbers are collected by the running app, never by the command line.
+
+## A/B experiments
+
+Variations are ordinary Reels that share a caption, cover and start time (`--stagger` minutes apart), so they use the normal publishing path, preflight checks and quota. Readings are taken at 1, 6, 24 and 48 hours after each Reel was published, only while Instazap is open and within a window of that age; a reading that was missed is recorded as missed and never back-filled, because a later number is not comparable. The result uses the latest checkpoint at which every published variation has a reading, ranks on the metric you picked (views, reach, interactions, shares or saves per 100 views, average watch time, skip rate) and lists the numbers behind the call, the other metrics that point the other way, and whether the lead held across checkpoints. A lead of at least 15% with 100+ views is "clear", 5% with 30+ views "small", anything else a tie. These thresholds are rules of thumb, not a significance test. Trial Reel insights are not documented by Meta: whatever Instagram returns is shown, and a missing number is a dash, never zero.
+
+## Preflight checks
+
+Run when you schedule (a problem Instazap can wait out is a warning; one that will not fix itself blocks) and again before each publish. Checks: Instagram account and token, publishing quota, Trial Reel limit, tunnel, caption and settings, video compatibility, free disk space, scheduler health and duplicates. Recoveries that are safe are automatic: the tunnel is started, a transient Meta error is retried, and a full quota or Trial Reel limit puts a scheduler-started post back to waiting with the time it will try again (up to 6 hours, or 36 when the slot time is known). Meta does not publish the Trial Reel cap; Instazap learns it from the first refusal and shows it on Overview. A post that already has an Instagram id is never published again, nor is an identical Reel (same video, type and caption) that went out in the last three days. Hand-started posts fail at once instead of waiting.
 
 ## Analytics
 

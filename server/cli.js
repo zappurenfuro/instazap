@@ -124,14 +124,14 @@ function view(app, p) {
   try { error = p.error ? JSON.parse(p.error).message : null; } catch { error = p.error; }
   return {
     id: p.id, status: p.status, kind: p.kind, graduation: p.kind === 'trial' ? p.graduation : null, shareToFeed: !!p.share_to_feed, caption: p.caption,
-    scheduledAt: iso(p.scheduled_at), scheduledLocal: p.scheduled_at ? toLocalInput(p.scheduled_at, tzOf(app)) : null, publishedAt: iso(p.published_at),
+    scheduledAt: iso(p.scheduled_at), scheduledLocal: p.scheduled_at ? toLocalInput(p.scheduled_at, tzOf(app)) : null, publishedAt: iso(p.published_at), publishedLocal: p.published_at ? toLocalInput(p.published_at, tzOf(app)) : null,
     mediaId: p.media_id, permalink: p.permalink, video: asset(p.asset_id), cover: asset(p.cover_asset_id), step: p.step, error,
     waitingUntil: p.status === 'scheduled' && p.next_check_at ? iso(p.next_check_at) : null, experiment: app.experiments.ofPost(p.id),
   };
 }
 const line = (app, p) => {
   const v = view(app, p);
-  return `${short(v.id)}  ${v.status.padEnd(9)} ${(v.kind === 'trial' ? 'trial' : 'reel').padEnd(5)} ${(v.scheduledLocal?.replace('T', ' ') || v.publishedAt?.slice(0, 16).replace('T', ' ') || '-').padEnd(16)} ${(v.caption || v.video || '').replace(/\s+/g, ' ').slice(0, 48)}${v.experiment ? `  [${v.experiment.name} ${v.experiment.label}]` : ''}`;
+  return `${short(v.id)}  ${v.status.padEnd(9)} ${(v.kind === 'trial' ? 'trial' : 'reel').padEnd(5)} ${((v.scheduledLocal || v.publishedLocal)?.replace('T', ' ') || '-').padEnd(16)} ${(v.caption || v.video || '').replace(/\s+/g, ' ').slice(0, 48)}${v.experiment ? `  [${v.experiment.name} ${v.experiment.label}]` : ''}`;
 };
 const reportLines = (r) => r.items.map((i) => `  ${{ pass: 'ok  ', warn: 'WARN', fail: 'FAIL', skip: '  - ' }[i.status]} ${i.label}: ${i.detail}`);
 const pf = (r) => ({ ok: r.ok, warnings: r.warnings.map((w) => `${w.label}: ${w.detail}`), blocking: r.blocking.map((b) => `${b.label}: ${b.detail}`), items: r.items });
@@ -342,7 +342,7 @@ const COMMANDS = {
       const P = COMPARE[e.primaryMetric];
       for (const x of e.variants) {
         const cells = e.checkpoints.map((h) => { const s = x.snaps[h]; return `${h}h ${s ? (s.missed ? 'missed' : P.get(s.metrics) == null ? 'n/a' : P.fmt(P.get(s.metrics))) : '-'}`; });
-        say(`  ${x.label}  ${short(x.postId)}  ${x.status.padEnd(9)} ${(x.publishedAt ? iso(x.publishedAt).slice(0, 16).replace('T', ' ') : x.scheduledAt ? `at ${iso(x.scheduledAt).slice(0, 16).replace('T', ' ')}` : 'not scheduled').padEnd(17)} ${cells.join('   ')}`);
+        say(`  ${x.label}  ${short(x.postId)}  ${x.status.padEnd(9)} ${(x.publishedAt ? toLocalInput(x.publishedAt, tzOf(app)).replace('T', ' ') : x.scheduledAt ? `at ${toLocalInput(x.scheduledAt, tzOf(app)).replace('T', ' ')}` : 'not scheduled').padEnd(19)} ${cells.join('   ')}`);
       }
       say(`Result: ${e.analysis.summary}`);
       e.analysis.reasons.forEach((r) => say(`  - ${r}`));
