@@ -45,6 +45,10 @@ CREATE TABLE IF NOT EXISTS reply_log(
 CREATE TABLE IF NOT EXISTS insights(
   media_id TEXT NOT NULL, metric TEXT NOT NULL, value REAL, error TEXT, fetched_at INTEGER NOT NULL,
   PRIMARY KEY(media_id, metric));
+-- The reading each number had before its latest refresh, so Analytics can show up, down or unchanged.
+CREATE TABLE IF NOT EXISTS insight_prev(
+  media_id TEXT NOT NULL, metric TEXT NOT NULL, value REAL NOT NULL, fetched_at INTEGER NOT NULL,
+  PRIMARY KEY(media_id, metric));
 -- Everything already on the Instagram account, including posts made outside this app.
 -- The account's follower count over time, so a Reel can be put next to the change around its posting.
 CREATE TABLE IF NOT EXISTS follower_log(ts INTEGER PRIMARY KEY, followers INTEGER NOT NULL);

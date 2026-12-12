@@ -289,3 +289,26 @@ test('posts deleted on Instagram leave the import, and ones published from here 
   assert.equal(t.app.db.prepare('SELECT COUNT(*) c FROM ig_gone').get().c, 1, 'unchanged');
   await t.close();
 });
+
+test('analytics keeps the reading before each refresh, so a number can show up, down or unchanged', async () => {
+  const t = await makeApp(); t.connect();
+  const up = await rawUpload(t, makeFixtures().good);
+  const p = t.app.publisher.createDraft({ asset_id: up.body.id, caption: 'x', kind: 'reel' });
+  t.app.db.prepare("UPDATE posts SET status='published', media_id='tr1', published_at=? WHERE id=?").run(Date.now(), p.id);
+  const refresh = async () => { assert.equal((await t.api('POST', '/api/analytics/refresh', { mediaId: 'tr1' })).status, 200); const r = (await t.api('GET', '/api/analytics')).body.reels.find((x) => x.mediaId === 'tr1'); return r.insights; };
+  t.meta.state.media.push({ id: 'tr1', caption: 'x', timestamp: new Date().toISOString(), permalink: 'https://www.instagram.com/reel/tr1/' });
+  t.meta.state.insights = { tr1: { views: 100, likes: 10, reach: 80 } };
+  let i = await refresh();
+  assert.equal(i.views.value, 100); assert.equal(i.views.prev, null, 'the first reading has nothing to compare with');
+  t.meta.state.insights.tr1 = { views: 150, likes: 4, reach: 80 };
+  i = await refresh();
+  assert.deepEqual([i.views.value, i.views.prev.value], [150, 100]);
+  assert.deepEqual([i.likes.value, i.likes.prev.value], [4, 10]);
+  assert.deepEqual([i.reach.value, i.reach.prev.value], [80, 80], 'unchanged still has a previous reading');
+  i = await refresh(); // nothing changed between refreshes: previous becomes the last reading
+  assert.deepEqual([i.views.value, i.views.prev.value], [150, 150]);
+  t.meta.state.insights.tr1 = { views: 200 };
+  i = await refresh();
+  assert.equal(i.views.prev.value, 150);
+  await t.close();
+});
