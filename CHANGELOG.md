@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Posts you delete on Instagram are now noticed. "Sync from Instagram" removes deleted posts that were made elsewhere from History, and marks Reels published from Instazap as "Deleted on Instagram" (the record stays, with its Open link removed). They are left out of Analytics, experiment numbers and the duplicate check. Only Instagram's "does not exist" answer counts, so a token problem or a network error never marks anything. Detection needs a sync that reached the end of your account (up to 1000 posts).
+- Fix: on a wide screen the Overview stretched its "Next up" and "Recent results" panels into empty boxes to match the taller quota column. Stacked panels now keep their own height everywhere.
+- Fix: the Planner offered "Open in Publisher" and "Duplicate as draft" on posts that came from Instagram, which could only fail. Those posts now only offer "Open on Instagram".
+- Fix: a request body that was valid JSON but not an object, a malformed address, an unreadable date, or a bulk request without ids returned an internal error (500); they are now a clear 400.
+
 ## 1.2.1
 
 - Fix: the Trial Reel cap Instazap learns from a refusal is now only held for 24 hours. Meta's cap is not a constant (one account was refused at 18 Trial Reels in a day, then at 10 the next), so a number learned once could have blocked posts Meta would accept. After 24 h Meta decides again.

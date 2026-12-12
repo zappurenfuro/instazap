@@ -255,3 +255,18 @@ test('public port survives a malformed request line; internal addresses are refu
   assert.equal((await t.api('PUT', '/api/settings', { constructor: 1 })).status, 400);
   await t.close();
 });
+
+test('malformed input is a 400, never a 500 or a crash', async () => {
+  const t = await makeApp(); t.connect();
+  const raw = (method, path, body) => fetch(`${t.base}${path}`, { method, headers: { cookie: `iz=${t.app.sessionToken}`, 'x-instazap': '1', 'content-type': 'application/json' }, body });
+  for (const body of ['null', '[]', '"text"', '7', '{bad']) assert.equal((await raw('POST', '/api/posts', body)).status, 400, `body ${body}`);
+  assert.equal((await raw('PATCH', '/api/posts/nope', 'null')).status, 400);
+  assert.equal((await raw('GET', '/api/posts/%')).status, 400, 'a malformed percent escape in the address');
+  assert.equal((await raw('GET', '/api/experiments/%ZZ')).status, 400);
+  assert.equal((await raw('POST', '/api/posts/bulk', '{}')).status, 400, 'ids missing');
+  assert.equal((await raw('POST', '/api/posts/bulk', '{"ids":"abc"}')).status, 400);
+  assert.equal((await t.api('GET', '/api/preflight?local=zzz')).status, 400, 'an unreadable date');
+  const p = t.app.publisher.createDraft({ caption: 'x' });
+  assert.equal((await t.api('POST', `/api/posts/${p.id}/schedule`, { local: 'not a date' })).status, 400);
+  await t.close();
+});

@@ -48,7 +48,7 @@ export function toLocalInput(ms, tz) {
 }
 export function fromLocalInput(str, tz) {
   const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/.exec(str || '');
-  if (!m) throw new Error(`Invalid date/time "${str}"`);
+  if (!m) throw Object.assign(new Error(`Invalid date/time "${str}"`), { userFacing: true }); // the caller typed it, so it is a 400, not a crash
   return zonedToUtc({ y: +m[1], m: +m[2], d: +m[3], h: +m[4], mi: +m[5] }, tz);
 }
 
@@ -61,7 +61,7 @@ export function fromLocalInput(str, tz) {
 export function distribute({ count, startDate, times, intervalMin, tz, now = Date.now(), minLeadMin = 5 }) {
   const [y, m, d] = startDate.split('-').map(Number);
   const slots = [...times].sort();
-  if (!slots.length || !/^\d{2}:\d{2}$/.test(slots[0])) throw new Error('At least one HH:mm time is required');
+  if (!slots.length || !/^\d{2}:\d{2}$/.test(slots[0])) throw Object.assign(new Error('At least one HH:mm time is required'), { userFacing: true });
   const earliest = now + minLeadMin * 60000;
   const out = [];
   if (intervalMin) {

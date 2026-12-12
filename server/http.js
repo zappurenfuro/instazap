@@ -8,6 +8,8 @@ export class HttpError extends Error {
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
+const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { throw new HttpError(400, 'Malformed address'); } };
+
 export function createRouter() {
   const routes = [];
   const add = (method) => (pattern, handler) => {
@@ -21,7 +23,7 @@ export function createRouter() {
       for (const r of routes) {
         if (r.method !== method) continue;
         const m = r.re.exec(pathname);
-        if (m) return { handler: r.handler, params: Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) };
+        if (m) return { handler: r.handler, params: Object.fromEntries(r.keys.map((k, i) => [k, safeDecode(m[i + 1])])) };
       }
       return null;
     },
@@ -37,7 +39,10 @@ export async function readJson(req, limit = 2 * 1024 * 1024) {
     chunks.push(c);
   }
   if (!n) return {};
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new HttpError(400, 'Invalid JSON'); }
+  let body;
+  try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new HttpError(400, 'Invalid JSON'); }
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object'); // handlers destructure it
+  return body;
 }
 
 export function sendJson(res, status, body) {

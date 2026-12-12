@@ -14,27 +14,28 @@ export default async function planner(ctx) {
     draw();
   }
   const when = (p) => p.scheduledAt || p.publishedAt;
+  const safeLink = (u) => (/^https:\/\/(www\.)?instagram\.com\//.test(u || '') ? u : null);
   const dayOf = (p) => toLocalInput(when(p), tz).slice(0, 10);
 
   async function reschedule(p, local) {
     try { await api('PATCH', `/api/posts/${p.id}`, { scheduledLocal: local, confirm: undefined }); toast(`Moved to ${local.replace('T', ' ')} (${tz})`); await load(); ctx.refreshSummary(); } catch (e) { fail(e); }
   }
   const act = async (p, name, body = {}) => { try { await withLiveConfirm((confirm) => post(`/api/posts/${p.id}/${name}`, { ...body, confirm }), 'Instazap will publish this Reel.'); await load(); ctx.refreshSummary(); } catch (e) { fail(e); } };
-  const menuFor = (p) => [
+  const menuFor = (p) => (p.source === 'instagram' ? [safeLink(p.permalink) ? { label: 'Open on Instagram', icon: 'ext', run: () => window.open(safeLink(p.permalink), '_blank', 'noopener') } : null].filter(Boolean) : [
     { label: 'Open in Publisher', icon: 'upload', run: () => ctx.go(`#/publisher?post=${p.id}`) },
     p.status === 'scheduled' ? { label: 'Publish now', icon: 'send', run: () => act(p, 'publish') } : null,
-    { label: 'Duplicate as draft', icon: 'copy', run: async () => { await post(`/api/posts/${p.id}/duplicate`); toast('Duplicated to Drafts'); } },
+    { label: 'Duplicate as draft', icon: 'copy', run: async () => { try { await post(`/api/posts/${p.id}/duplicate`); toast('Duplicated to Drafts'); } catch (e) { fail(e); } } },
     p.status === 'scheduled' ? '-' : null,
     p.status === 'scheduled' ? { label: 'Cancel schedule', icon: 'x', danger: true, run: async () => { if (await confirmDialog({ title: 'Cancel this scheduled post?', message: 'It will not be published. You can reopen it as a draft later.', confirm: 'Cancel schedule', cancel: 'Keep scheduled', danger: true })) { await post(`/api/posts/${p.id}/cancel`); load(); ctx.refreshSummary(); } } } : null,
     p.status === 'canceled' || p.status === 'failed' ? { label: 'Move to drafts', icon: 'file', run: async () => { try { await post(`/api/posts/${p.id}/draft`); load(); } catch (e) { fail(e); } } } : null,
-  ].filter(Boolean);
+  ].filter(Boolean));
 
   function openPost(p) {
     const t = h('input.input.mono', { type: 'datetime-local', value: p.scheduledLocal || toLocalInput(when(p), tz), disabled: p.status !== 'scheduled' });
     modal({ title: p.asset?.name || 'Post', wide: false, body: [h('div.row', {}, thumbEl(p, '.lg'), h('div.grow', {}, h('div.row.wrap', {}, statusBadge(p.status), kindBadge(p)), h('p.t2', { style: { marginTop: '8px', whiteSpace: 'pre-wrap' } }, (p.caption || 'No caption').slice(0, 240)))),
       p.status === 'scheduled' ? field(`Time (${tz})`, t) : h('div.t2', {}, tzFmt(when(p), tz)), p.error ? h('div.callout.bad', {}, icon('alert'), p.error.message) : null,
-      p.permalink ? h('a.row', { href: p.permalink, target: '_blank', rel: 'noopener' }, icon('ext'), 'Open on Instagram') : null],
-    actions: [{ label: 'Open in Publisher', onClick: () => ctx.go(`#/publisher?post=${p.id}`) }, ...(p.status === 'scheduled' ? [{ label: 'Save time', cls: 'primary', onClick: () => reschedule(p, t.value) }] : [{ label: 'Close', cls: 'primary' }])] });
+      safeLink(p.permalink) && !p.removedOnInstagram ? h('a.row', { href: safeLink(p.permalink), target: '_blank', rel: 'noopener' }, icon('ext'), 'Open on Instagram') : null],
+    actions: [...(p.source === 'instagram' ? [] : [{ label: 'Open in Publisher', onClick: () => ctx.go(`#/publisher?post=${p.id}`) }]), ...(p.status === 'scheduled' ? [{ label: 'Save time', cls: 'primary', onClick: () => reschedule(p, t.value) }] : [{ label: 'Close', cls: 'primary' }])] });
   }
 
   function scheduleDraft(dayKey) {
