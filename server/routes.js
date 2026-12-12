@@ -345,7 +345,11 @@ export function registerRoutes(r, ctx) {
     if (before.status === 'scheduled' && 'scheduled_at' in f) report = (await scheduleChecked(p.id, f.scheduled_at, body.confirm)).preflight; // moving a schedule keeps it scheduled
     return { post: postView(publisher.get(params.id)), preflight: report };
   });
-  r.delete('/api/posts/:id', ({ params }) => { publisher.remove(params.id); return { ok: true }; });
+  r.delete('/api/posts/:id', ({ params }) => {
+    if (experiments.ofPost(params.id)) throw new UserError('This post is a variation of an experiment. Delete the experiment instead.');
+    publisher.remove(params.id);
+    return { ok: true };
+  });
   /** Preflight first (it refuses what can never work and reports what might not), then the real schedule. */
   async function scheduleChecked(id, at, confirm, ttl = 0) {
     must(id);

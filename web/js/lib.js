@@ -187,7 +187,7 @@ export const bytes = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? 
 export const num = (n) => (n == null ? '-' : new Intl.NumberFormat('en-US').format(n));
 export const STATUS_LABEL = { draft: 'Draft', validating: 'Validating', converting: 'Converting', preparing_upload: 'Preparing upload', uploading: 'Uploading', processing: 'Processing', ready_to_publish: 'Ready to publish', publishing: 'Publishing', published: 'Published', failed: 'Failed', scheduled: 'Scheduled', canceled: 'Canceled' };
 export const isActive = (s) => ['validating', 'converting', 'preparing_upload', 'uploading', 'processing', 'ready_to_publish', 'publishing'].includes(s);
-export const statusBadge = (s) => h('span.badge' + (s === 'published' ? '.pos' : s === 'failed' ? '.neg' : ''), {}, isActive(s) ? h('span.dot.warn') : null, STATUS_LABEL[s] || s);
+export const statusBadge = (s) => h('span.badge' + (s === 'published' ? '.pos' : s === 'failed' || s === 'canceled' ? '.neg' : ''), {}, isActive(s) ? h('span.dot.warn') : null, STATUS_LABEL[s] || s);
 export const kindBadge = (p) => (p.source === 'instagram' ? h('span.badge', { 'data-tip': 'Posted on Instagram outside Instazap. Shown read-only.' }, p.typeLabel) : p.kind === 'trial' ? h('span.badge.trial', { 'data-tip': 'Requested as a Trial Reel. Meta exposes no field to confirm trial status; check the Trial reels tab in the Instagram app.' }, 'Trial') : h('span.badge', {}, 'Regular'));
 // A custom cover wins over the video frame; posts that already existed on Instagram bring their own picture.
 export const thumbSrc = (p) => (p.thumbUrl || (p.thumbAssetId ? `/api/assets/${p.thumbAssetId}/thumb` : p.asset?.hasThumb ? `/api/assets/${p.asset.id}/thumb` : null));

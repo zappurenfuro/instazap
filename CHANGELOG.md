@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.2.2
+
+- Planner: a canceled Reel is now drawn in red, like a failed one, instead of the yellow of a scheduled one. Right-click it, or open it, and you can Delete it for good (the video stays in your library). Variations that belong to an experiment cannot be deleted one by one; delete the experiment instead.
 
 - Posts you delete on Instagram are now noticed. "Sync from Instagram" removes deleted posts that were made elsewhere from History, and marks Reels published from Instazap as "Deleted on Instagram" (the record stays, with its Open link removed). They are left out of Analytics, experiment numbers and the duplicate check. Only Instagram's "does not exist" answer counts, so a token problem or a network error never marks anything. Detection needs a sync that reached the end of your account (up to 1000 posts).
 - Fix: on a wide screen the Overview stretched its "Next up" and "Recent results" panels into empty boxes to match the taller quota column. Stacked panels now keep their own height everywhere.
