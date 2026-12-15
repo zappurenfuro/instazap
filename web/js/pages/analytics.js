@@ -1,6 +1,6 @@
 import { ago, empty, fail, get, h, icon, kindBadge, loading, modal, num, post, thumbEl, toast, tzFmt } from '../lib.js';
 
-const fmtMs = (ms) => (ms == null ? '-' : ms >= 60000 ? `${(ms / 60000).toFixed(1)} min` : `${(ms / 1000).toFixed(1)} s`);
+const fmtMs = (ms) => (ms == null ? '-' : ms >= 3600000 ? `${new Intl.NumberFormat('en-US', { minimumFractionDigits: ms >= 36e7 ? 0 : 1, maximumFractionDigits: ms >= 36e7 ? 0 : 1 }).format(ms / 3600000)} h` : ms >= 60000 ? `${(ms / 60000).toFixed(1)} min` : `${(ms / 1000).toFixed(1)} s`);
 const MS = new Set(['ig_reels_avg_watch_time', 'ig_reels_video_view_total_time']);
 const safeLink = (u) => (/^https:\/\/(www\.)?instagram\.com\//.test(u || '') ? u : null); // only ever link to Instagram
 
@@ -26,7 +26,9 @@ export default async function analytics(ctx) {
   function trend(m, v) {
     if (!v || v.error || v.value == null || !v.prev) return null;
     const lowerIsBetter = m.key === 'reels_skip_rate', d = v.value - v.prev.value;
-    const dir = Math.abs(d) < 1e-9 ? 'same' : d > 0 ? 'up' : 'down';
+    // a change too small to show at this precision (under 0.05 s or 0.05 pt) is no change, not an arrow saying "0.0"
+    const tiny = MS.has(m.key) ? 50 : m.key === 'reels_skip_rate' ? (v.value <= 1 ? 0.0005 : 0.05) : 1e-9;
+    const dir = Math.abs(d) < tiny ? 'same' : d > 0 ? 'up' : 'down';
     const good = dir === 'same' ? 'same' : (dir === 'up') !== lowerIsBetter ? 'good' : 'bad';
     const amount = MS.has(m.key) ? fmtMs(Math.abs(d)) : m.key === 'reels_skip_rate' ? `${Math.abs(skipPct(v.value) - skipPct(v.prev.value)).toFixed(1)} pt` : num(Math.abs(d));
     const word = dir === 'same' ? 'Unchanged' : `${dir === 'up' ? 'Up' : 'Down'} ${amount}`;
@@ -43,7 +45,7 @@ export default async function analytics(ctx) {
     return sort.dir === 'asc' ? x - y : y - x;
   });
   const setSort = (k) => { sort = sort.key === k ? { key: k, dir: sort.dir === 'desc' ? 'asc' : 'desc' } : { key: k, dir: 'desc' }; draw(); };
-  const th = (k, label) => h('th', { 'aria-sort': sort.key === k ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none' },
+  const th = (k, label) => h(k === 'date' ? 'th' : 'th.r', { 'aria-sort': sort.key === k ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none' },
     h('button.th-sort' + (sort.key === k ? '.on' : ''), { type: 'button', onclick: () => setSort(k) }, label, sort.key === k ? h('span.arrow' + (sort.dir === 'asc' ? '.asc' : ''), {}, icon('down')) : null));
 
   // ----- CSV of what is on screen, in the current order -----
@@ -82,11 +84,15 @@ export default async function analytics(ctx) {
     const a = h('a', { href: URL.createObjectURL(new Blob(['\uFEFF', text], { type: 'text/csv;charset=utf-8' })), download: `instazap-analytics-${new Date().toISOString().slice(0, 10)}.csv` });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
+  /** A table cell: the number, and under it the change (only when there is one). The bar is drawn for one column at a time, to compare Reels. */
   function cell(r, m, max) {
     const v = r.insights[m.key];
-    if (!v) return h('td.muted', {}, '-');
-    if (v.error) return h('td.muted', { 'data-tip': v.error === 'permission' ? 'Missing instagram_manage_insights permission' : v.error }, 'n/a');
-    return h('td', {}, h('div.row', { style: { gap: '8px', flexWrap: 'nowrap' } }, h('div.mono', { style: { whiteSpace: 'nowrap' } }, fmt(m, v.value)), trend(m, v)), max ? h('div.bar', { style: { width: '72px', marginTop: '4px' } }, h('i', { style: { width: `${Math.max(2, Math.round((v.value / max) * 100))}%` } })) : null);
+    if (!v) return h('td.r.muted', {}, '-');
+    if (v.error) return h('td.r.muted', { 'data-tip': v.error === 'permission' ? 'Missing instagram_manage_insights permission' : v.error }, 'n/a');
+    const t = trend(m, v);
+    // the change line is kept even when empty, so numbers line up across the row
+    return h('td.r', {}, h('div.mono', {}, fmt(m, v.value)), h('div.delta', {}, t && !t.classList.contains('same') ? t : null),
+      max ? h('div.bar', {}, h('i', { style: { width: `${Math.max(2, Math.round((v.value / max) * 100))}%` } })) : null);
   }
 
   // ----- one Reel in detail -----
@@ -145,19 +151,21 @@ export default async function analytics(ctx) {
     const rf = data.refresh;
     ctx.actions(h('button.btn', { disabled: !data.reels.length, onclick: exportCsv }, icon('download'), 'Export CSV'), h('button.btn', { disabled: rf.running, onclick: refresh }, rf.running ? h('span.spin') : icon('refresh'), rf.running ? `Refreshing ${rf.done} of ${rf.total}` : 'Refresh from Instagram'));
     const metrics = data.metrics;
+    const compared = sort.key === 'date' ? 'views' : sort.key; // the column that gets the bars
+    const short = { total_interactions: 'Interact.', ig_reels_avg_watch_time: 'Avg watch', ig_reels_video_view_total_time: 'Total watch' };
     const kept = root.querySelector('.tpanel'), keep = kept && [kept.scrollLeft, kept.scrollTop]; // a redraw per finished Reel must not throw the table back to the top-left
     root.replaceChildren(h('div.stack', {},
       data.help ? h('div.callout.warn', {}, icon('alert'), h('div', {}, h('b', {}, `Instagram needs the ${data.help.needed} permission`), h('ol', {}, data.help.steps.map((s) => h('li', {}, s))))) : null,
       rf.error ? h('div.callout.bad', {}, icon('alert'), rf.error) : null,
-      h('div.callout', {}, icon('info'), h('span.t2', {}, data.trialNote)),
       rf.running ? h('div.stack-sm', {}, h('div.sm.t2', {}, `Asking Instagram about each Reel, one at a time. This keeps going if you open another page.`), h('div.bar', {}, h('i', { style: { width: `${rf.total ? Math.round((rf.done / rf.total) * 100) : 0}%` } }))) : null,
       data.reels.length ? freshness() : null,
       !data.reels.length ? h('div.panel', {}, empty('chart', 'No published Reels to analyze', 'Once a Reel is published, refresh to pull its metrics from Instagram. Analytics never blocks publishing.'))
-        : h('div.panel.tpanel', { style: { overflow: 'auto' } }, h('table.t', {}, h('thead', {}, h('tr', {}, [th('date', 'Reel'), ...metrics.map((m) => th(m.key, m.label))])),
+        : h('div.panel.tpanel', { style: { overflow: 'auto' } }, h('table.t.reels', {}, h('thead', {}, h('tr', {}, [th('date', 'Reel'), ...metrics.map((m) => th(m.key, short[m.key] || m.label))])),
           h('tbody', {}, sorted().map((r) => h('tr', { style: { cursor: 'pointer' }, tabindex: 0, 'aria-label': `Open analytics for ${(r.caption || 'Reel').slice(0, 40)}`, onclick: () => showDetail(r), onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) showDetail(r); } },
-            h('td', {}, h('div.row', {}, thumbEl(r), h('div', { style: { minWidth: 0 } }, h('div.trunc', { style: { maxWidth: '240px' } }, r.caption || 'No caption'), h('div.row.sm', { style: { gap: '8px' } }, kindBadge(r), h('span.muted', {}, tzFmt(r.publishedAt, data.timezone, { dateStyle: 'medium' }))), h('div.sm.muted', {}, r.fetchedAt ? `Updated ${ago(r.fetchedAt)}` : 'Not fetched yet')))),
-            ...metrics.map((m) => cell(r, m, Math.max(...data.reels.map((x) => x.insights[m.key]?.value || 0))))))))),
-      h('p.sm.muted', {}, 'Meta can delay metrics by up to 48 hours. A dash means not fetched yet; n/a means Meta refused that metric for this Reel. Nothing is estimated or filled in. The arrow next to a number compares it with the reading before the last refresh: green is better, red is worse, grey is unchanged (for skip rate, lower is better). Skip rate is the share of views that left in the first 3 seconds (Meta calls it estimated). Click a Reel for its full numbers.')));
+            h('td', {}, h('div.row', {}, thumbEl(r), h('div', { style: { minWidth: 0 } }, h('div.trunc', { style: { maxWidth: '240px' } }, r.caption || 'No caption'), h('div.row.sm', { style: { gap: '8px' } }, kindBadge(r), h('span.muted', {}, tzFmt(r.publishedAt, data.timezone, { dateStyle: 'medium' }))), // said only when this Reel is older than the last refresh; the line above the table gives that time
+              !r.fetchedAt ? h('div.sm.muted', {}, 'Not fetched yet') : data.lastRefreshAt - r.fetchedAt > 600e3 ? h('div.sm.muted', {}, `Updated ${ago(r.fetchedAt)}`) : null))),
+            ...metrics.map((m) => cell(r, m, m.key === compared ? Math.max(...data.reels.map((x) => x.insights[m.key]?.value || 0)) : 0))))))),
+      h('p.sm.muted', {}, 'Meta can delay metrics by up to 48 hours. A dash means not fetched yet; n/a means Meta refused that metric for this Reel. Nothing is estimated or filled in. An arrow under a number compares it with the reading before the last refresh: green is better, red is worse (for skip rate, lower is better); no arrow means unchanged, or nothing earlier to compare with. Bars compare Reels in the column you sort by, views at first. Skip rate is the share of views that left in the first 3 seconds (Meta calls it estimated). Click a Reel for its full numbers.'), h('p.sm.muted', {}, data.trialNote)));
     const now = root.querySelector('.tpanel');
     if (keep && now) [now.scrollLeft, now.scrollTop] = keep;
     paintDetail();
