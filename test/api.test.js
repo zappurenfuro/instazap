@@ -288,3 +288,13 @@ test('a canceled post can be deleted; a published one or an experiment variation
   assert.equal(del.status, 400); assert.match(del.body.error.message, /experiment/i);
   await t.close();
 });
+
+test('changing the tunnel settings closes the tunnel that was opened with the old ones', async () => {
+  const t = await makeApp();
+  assert.equal((await t.api('POST', '/api/tunnel/start')).body.status, 'running');
+  await t.api('PUT', '/api/settings', { public_base_url: t.app.settings.get('public_base_url'), theme: 'light' });
+  assert.equal((await t.api('GET', '/api/tunnel')).body.status, 'running', 'saving the same values leaves it alone');
+  await t.api('PUT', '/api/settings', { tunnel_provider: 'cloudflared' });
+  assert.equal((await t.api('GET', '/api/tunnel')).body.status, 'stopped');
+  await t.close();
+});

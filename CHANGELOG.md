@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A permanent address on your own domain: Settings > Public tunnel > My own https URL now takes an optional Cloudflare tunnel name, and Instazap starts that tunnel itself. The webhook callback then stays the same across restarts.
+- A permanent address on your own domain: Settings > Public tunnel > My own https URL now takes an optional Cloudflare tunnel name, and Instazap starts that tunnel itself. Changing a tunnel setting now closes the tunnel opened with the old one. The webhook callback then stays the same across restarts.
 - Fix: the Cloudflare quick tunnel showed "is not reachable from this machine yet" when Cloudflare was slow to publish the new address (several minutes, seen from 15 December 2026). Instazap gave up after about 30 seconds and asked for another address, which started the wait again. It now keeps the tunnel open, says that it is waiting, and switches to Running when the address starts working (it gives up after 30 minutes). A scheduled post waits for it; "Publish now" tells you to try again once the tunnel shows Running.
 
 ## 1.2.5
