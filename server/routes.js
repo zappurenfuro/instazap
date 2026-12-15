@@ -43,6 +43,7 @@ const SETTING_RULES = {
     return true;
   },
   autostart_tunnel: (v) => typeof v === 'boolean',
+  cloudflare_tunnel_name: (v) => v === '' || /^\w[\w.-]{0,63}$/.test(v) || 'Use the tunnel\'s name: letters, numbers, dots and dashes', // it becomes a program argument
   analytics_limit_enabled: (v) => typeof v === 'boolean',
   analytics_limit: (v) => Number.isInteger(v) && v >= 1 && v <= 1000,
   autoreply_enabled: (v) => typeof v === 'boolean',
@@ -225,7 +226,11 @@ export function registerRoutes(r, ctx) {
       const ok = rule(v);
       if (ok !== true) throw new UserError(typeof ok === 'string' ? ok : `Invalid value for ${k}`);
     }
+    const tunnelWas = () => ['tunnel_provider', 'public_base_url', 'cloudflare_tunnel_name'].map((k) => settings.get(k)).join('\n');
+    const before = tunnelWas();
     for (const [k, v] of Object.entries(body)) settings.set(k, k === 'public_base_url' ? v.replace(/\/+$/, '') : v);
+    // a tunnel that is up or still starting belongs to the old choice; the next Start or publish opens the new one
+    if (tunnelWas() !== before) await tunnel.stop();
     return { settings: publicSettings() };
   });
 

@@ -68,8 +68,8 @@ export default async function settings(ctx) {
     } catch (e) { fail(e); }
   }
   const tunnelState = () => h('div.row', {}, h('span.dot' + (tunnel.status === 'running' ? '.on' : tunnel.status === 'error' ? '.bad' : tunnel.status === 'starting' ? '.warn' : '')),
-    h('div.grow', {}, h('div', {}, tunnel.status === 'running' ? `Running via ${tunnel.provider}` : tunnel.status === 'starting' ? 'Starting…' : tunnel.status === 'error' ? 'Error' : 'Stopped'), tunnel.url ? h('div.mono.sm.muted.trunc', {}, tunnel.url) : null, tunnel.error ? h('div.sm.neg', {}, tunnel.error) : null),
-    tunnel.status === 'running' ? h('button.btn', { onclick: async () => { tunnel = await post('/api/tunnel/stop'); draw(); } }, 'Stop') : h('button.btn', { disabled: tunnel.status === 'starting', onclick: async () => { tunnel = { ...tunnel, status: 'starting' }; draw(); tunnel = await post('/api/tunnel/start'); draw(); } }, 'Start'));
+    h('div.grow', {}, h('div', {}, tunnel.status === 'running' ? `Running via ${tunnel.provider}` : tunnel.status === 'starting' ? 'Starting…' : tunnel.status === 'error' ? 'Error' : 'Stopped'), tunnel.url ? h('div.mono.sm.muted.trunc', {}, tunnel.url) : null, tunnel.note ? h('div.sm.t2', {}, tunnel.note) : null, tunnel.error ? h('div.sm.neg', {}, tunnel.error) : null),
+    tunnel.status === 'running' || tunnel.note ? h('button.btn', { onclick: async () => { tunnel = await post('/api/tunnel/stop'); draw(); } }, 'Stop') : h('button.btn', { disabled: tunnel.status === 'starting', onclick: async () => { tunnel = { ...tunnel, status: 'starting' }; draw(); tunnel = await post('/api/tunnel/start'); draw(); } }, 'Start'));
 
   function draw() {
     if (!conn) return;
@@ -98,7 +98,8 @@ export default async function settings(ctx) {
           field('Encoder', select([['auto', 'Auto'], ['nvenc', 'NVIDIA NVENC'], ['cpu', 'CPU (x264)']], cfg.convert_hwaccel, (v) => put({ convert_hwaccel: v })), tools.nvenc ? 'NVENC available' : 'NVENC not available; CPU is used'))),
       sec('Public tunnel', 'Instagram downloads each video from a temporary link. Only that link is exposed; the dashboard and your files never are.',
         field('Provider', select([['cloudflared', 'Cloudflare quick tunnel (free, no account)'], ['ngrok', 'ngrok (uses your installed ngrok)'], ['manual', 'My own https URL']], cfg.tunnel_provider, async (v) => { await put({ tunnel_provider: v }); draw(); })),
-        cfg.tunnel_provider === 'manual' ? field('Public base URL', h('input.input.mono', { value: cfg.public_base_url, placeholder: 'https://media.example.com', onchange: (e) => put({ public_base_url: e.target.value.trim() }) }), 'Must forward to this PC, port 4788.') : null,
+        cfg.tunnel_provider === 'manual' ? h('div.stack', {}, field('Public base URL', h('input.input.mono', { value: cfg.public_base_url, placeholder: 'https://media.example.com', onchange: (e) => put({ public_base_url: e.target.value.trim() }) }), 'Must forward to this PC, port 4788.'),
+          field('Cloudflare tunnel to run (optional)', h('input.input.mono', { value: cfg.cloudflare_tunnel_name, placeholder: 'instazap', onchange: (e) => put({ cloudflare_tunnel_name: e.target.value.trim() }) }), 'The name of a tunnel you made with cloudflared. Instazap starts it and points it at its media server. Leave empty if something else forwards the address.')) : null,
         cfg.tunnel_provider === 'cloudflared' && !tools.cloudflared ? h('div.row', {}, h('span.dot.bad'), h('div.grow', {}, 'cloudflared is not installed'), tools.platform === 'win32' ? h('button.btn', { onclick: () => install('cloudflared') }, 'Install with winget') : null) : null,
         cfg.tunnel_provider === 'ngrok' && !tools.ngrok ? h('div.callout.warn', {}, icon('alert'), 'ngrok was not found. Install it and add your authtoken, or choose another provider. A free ngrok account allows one agent session.') : null,
         tunnelState(),

@@ -109,7 +109,7 @@ export function createPreflight({ db, settings, getMeta = () => null, tunnel = n
     if (!recover) return item('tunnel', label, 'warn', `${provider} is not running`);
     await tunnel.start(); // safe: it only opens a local port to the public media server
     return tunnel.url() ? item('tunnel', label, 'pass', 'Was not running; started', { recovered: true })
-      : item('tunnel', label, 'fail', `The tunnel could not be started: ${tunnel.state.error || 'unknown error'}`, { kind: 'tunnel', temporary: true, retryAt: now() + 3 * MIN });
+      : item('tunnel', label, 'fail', tunnel.state.note || `The tunnel could not be started: ${tunnel.state.error || 'unknown error'}`, { kind: 'tunnel', temporary: true, retryAt: now() + 3 * MIN });
   }
 
   function content({ post }) {

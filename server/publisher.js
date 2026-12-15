@@ -298,7 +298,7 @@ export function createPublisher({
     setStatus(id, 'preparing_upload', 'Opening a temporary public link');
     if (!tunnel.url()) await tunnel.start();
     const base = tunnel.url();
-    if (!base) throw new UserError(`The public tunnel is not available: ${tunnel.state.error || 'not started'}. Fix it in Settings > Public tunnel.`, 'tunnel');
+    if (!base) throw new UserError(tunnel.state.note ? `The public tunnel is not ready. ${tunnel.state.note} Try again once it shows Running in Settings > Public tunnel.` : `The public tunnel is not available: ${tunnel.state.error || 'not started'}. Fix it in Settings > Public tunnel.`, 'tunnel');
     hosting.revokeLinks(db, id);
     const vtoken = hosting.createLink(db, { path: prepared.path, mime: prepared.path.endsWith('.mov') ? 'video/quicktime' : 'video/mp4', postId: id });
     let coverUrl;
