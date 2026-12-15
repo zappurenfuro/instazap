@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.4
 
 - Analytics is less cluttered and fits without side-scrolling on a laptop-width window. The change sits under its number and only appears when something moved (the grey equals signs are gone), only one column draws comparison bars (the one you sort by, views at first), long watch totals show in hours, a Reel says "Updated" only when it is older than the last refresh, and the Trial Reel note moved below the table.
 - Fix: a watch time or skip rate that moved too little to show no longer draws an arrow reading "0.0".
