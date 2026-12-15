@@ -57,7 +57,7 @@ function drawNav() {
   $('side').replaceChildren(
     h('div.brand', {}, icon('brand'), h('span', {}, 'Instazap')),
     h('button.acct', { type: 'button', 'aria-label': 'Switch account', 'aria-haspopup': 'menu', onclick: openAccounts },
-      conn?.picture ? h('img', { src: conn.picture, alt: '', referrerpolicy: 'no-referrer' }) : h('div.av'),
+      conn?.picture ? h('img', { src: conn.picture, alt: '', referrerpolicy: 'no-referrer', onerror: (e) => e.target.replaceWith(h('div.av')) }) : h('div.av'),
       h('div.trunc.grow', {}, h('b.trunc', {}, conn?.connected ? `@${conn.username}` : 'Not connected'), h('span.sm.muted', {}, conn?.connected ? `Graph ${conn.version}` : 'Open Settings to connect')), icon('down')),
     h('nav.nav', { 'aria-label': 'Main' }, PAGES.map(([pid, label, ic]) => [
       pid === 'settings' ? h('div.gap') : null,

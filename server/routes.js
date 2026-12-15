@@ -106,6 +106,8 @@ export function registerRoutes(r, ctx) {
     if (igUserId != null && igUserId !== '' && !/^\d{5,25}$/.test(String(igUserId))) throw new UserError('The Instagram User ID is numeric.');
     const steps = [];
     const step = (name, ok, detail) => steps.push({ name, ok, detail });
+    // Testing the saved token means testing the saved account: some tokens cannot list their accounts, and its ID was typed by hand.
+    if (!token) igUserId = igUserId || settings.get('ig_user_id') || undefined;
     token = token || secrets.get('publish_token');
     if (!token) throw new UserError('Paste an access token first.');
     version = version || settings.get('api_version');
