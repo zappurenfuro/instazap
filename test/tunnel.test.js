@@ -42,3 +42,20 @@ test('stopping while waiting closes the tunnel, and a wait that never succeeds e
   await waitFor(() => (b.tunnel.state.status === 'error' ? true : null));
   assert.match(b.tunnel.state.error, /not reachable/); assert.equal(b.world.killed, 1);
 });
+
+test('a named Cloudflare tunnel is run for a fixed address, and a program that exits is an error', async () => {
+  const runs = [];
+  const make = (exits) => createTunnel({
+    settings: { get: (k) => ({ tunnel_provider: 'manual', public_base_url: 'https://instazap.example.com/', cloudflare_tunnel_name: 'instazap' })[k] }, publicPort: 4788,
+    spawnImpl: (bin, args) => { const p = new EventEmitter(); p.stdout = new EventEmitter(); p.stderr = new EventEmitter(); p.kill = () => {}; runs.push(args); if (exits) setImmediate(() => p.emit('close', 1)); return p; },
+    fetchImpl: async () => { if (exits) throw new Error('ENOTFOUND'); return new Response('ok'); }, findImpl: () => 'cloudflared', reachRetries: 50, reachDelayMs: 5,
+  });
+  const good = make(false);
+  await good.start();
+  assert.equal(good.url(), 'https://instazap.example.com');
+  assert.deepEqual(runs[0], ['tunnel', '--no-autoupdate', 'run', '--url', 'http://127.0.0.1:4788', 'instazap']);
+  await good.stop();
+  const bad = make(true);
+  const s = await bad.start();
+  assert.equal(s.status, 'error'); assert.match(s.error, /exited/);
+});

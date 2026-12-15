@@ -43,6 +43,7 @@ const SETTING_RULES = {
     return true;
   },
   autostart_tunnel: (v) => typeof v === 'boolean',
+  cloudflare_tunnel_name: (v) => v === '' || /^\w[\w.-]{0,63}$/.test(v) || 'Use the tunnel\'s name: letters, numbers, dots and dashes', // it becomes a program argument
   analytics_limit_enabled: (v) => typeof v === 'boolean',
   analytics_limit: (v) => Number.isInteger(v) && v >= 1 && v <= 1000,
   autoreply_enabled: (v) => typeof v === 'boolean',

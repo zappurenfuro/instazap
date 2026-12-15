@@ -65,6 +65,8 @@ Publisher > upload > caption > keep **Trial Reel** on > choose graduation (**Man
 
 Trial Reels require Meta to download the video from a public `video_url`. Instazap starts a small second server (port 4788) that serves only random, expiring links such as `/v/<43 characters>.mp4`, then exposes it through a free tunnel (Cloudflare quick tunnel, ngrok, or a URL you provide). The admin dashboard is never exposed. Before giving Meta a link, Instazap checks that the tunnel answers. Links expire after 6 hours and are revoked after processing.
 
+**A permanent address on your own domain** (Cloudflare DNS): run `cloudflared tunnel login`, `cloudflared tunnel create instazap` and `cloudflared tunnel route dns instazap instazap.example.com`, then in Settings > Public tunnel choose **My own https URL**, enter `https://instazap.example.com` and the tunnel name `instazap`. Instazap runs that tunnel itself; the webhook callback is `https://instazap.example.com/webhook`.
+
 Install `cloudflared` (or ngrok) yourself; Instazap does not touch an existing tunnel for another app, since it uses its own port.
 
 ## Auto-reply and auto-DM (optional)

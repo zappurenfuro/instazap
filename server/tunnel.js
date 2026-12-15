@@ -36,19 +36,21 @@ export function createTunnel({ settings, publicPort, fetchImpl = fetch, spawnImp
     Object.assign(state, { status: 'error', error: unreachable(url) });
   }
 
-  function launch(provider) {
+  /** Resolves with the address a quick tunnel reports; with `named`, a tunnel set up beforehand is run and its address is already known. */
+  function launch(provider, named = '') {
     const bin = findImpl(provider);
     if (!bin) throw new Error(`${provider} is not installed. Use Install in Settings > Public tunnel.`);
-    const args = provider === 'cloudflared'
-      ? ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${publicPort}`]
-      : ['http', `127.0.0.1:${publicPort}`, '--log', 'stdout', '--log-format', 'json'];
+    const target = `http://127.0.0.1:${publicPort}`;
+    const args = named ? ['tunnel', '--no-autoupdate', 'run', '--url', target, named]
+      : provider === 'cloudflared' ? ['tunnel', '--no-autoupdate', '--url', target]
+        : ['http', `127.0.0.1:${publicPort}`, '--log', 'stdout', '--log-format', 'json'];
     return new Promise((resolve, reject) => {
       const p = spawnImpl(bin, args, { windowsHide: true });
       child = p;
       const onData = (d) => {
         for (const line of String(d).split(/\r?\n/).filter(Boolean)) {
           note(line);
-          const m = URL_RE[provider].exec(line);
+          const m = !named && URL_RE[provider].exec(line);
           if (m) resolve(m[0]);
         }
       };
@@ -58,6 +60,7 @@ export function createTunnel({ settings, publicPort, fetchImpl = fetch, spawnImp
         if (child === p) { child = null; if (state.status !== 'stopped') { state.status = 'error'; state.error = `${provider} exited (${c})`; state.url = null; state.note = null; } }
         reject(new Error(`${provider} exited (${c}) before a URL was reported`));
       });
+      if (named) setImmediate(() => resolve(null));
       setTimeout(() => reject(new Error(`Timed out waiting for ${provider} to report a URL`)), 45000).unref();
     });
   }
@@ -74,11 +77,16 @@ export function createTunnel({ settings, publicPort, fetchImpl = fetch, spawnImp
         if (provider === 'manual') {
           url = settings.get('public_base_url').replace(/\/+$/, '');
           if (!(allowHttp ? /^https?:\/\/[^/\s]+$/ : /^https:\/\/[^/\s]+$/).test(url)) throw new Error('Enter an https:// base URL (no path) in Settings.');
+          const name = settings.get('cloudflare_tunnel_name');
+          if (name) await launch('cloudflared', name);
         } else {
           url = await launch(provider);
         }
-        const p = child;
-        if (await reachable(url)) up(provider, url);
+        const p = child, alive = () => !p || child === p;
+        const ok = await reachable(url, reachRetries, reachDelayMs, alive);
+        if (state.status === 'stopped') return state; // Stop was pressed while it was still being checked
+        if (!alive()) throw new Error(state.error || 'the tunnel program exited');
+        if (ok) up(provider, url);
         else if (provider === 'cloudflared' && p && child === p) {
           state.note = 'Waiting for Cloudflare to publish the new address. This can take several minutes; leave Instazap open.';
           waitForAddress(provider, url, p).catch((e) => log('error', 'tunnel wait failed', e));

@@ -115,6 +115,7 @@ export const DEFAULTS = {
   convert_hwaccel: 'auto', // auto | nvenc | cpu
   tunnel_provider: 'cloudflared', // cloudflared | ngrok | manual
   public_base_url: '', // manual provider
+  cloudflare_tunnel_name: '', // manual provider: a named Cloudflare tunnel for Instazap to run
   autostart_tunnel: false,
   webhook_url_confirmed: '', // callback URL the user last said they had entered in Meta; a different live URL means Meta is out of date
   live_confirmed_at: 0,
