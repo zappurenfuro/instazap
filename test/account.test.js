@@ -312,3 +312,18 @@ test('analytics keeps the reading before each refresh, so a number can show up, 
   assert.equal(i.views.prev.value, 150);
   await t.close();
 });
+
+test('testing a saved connection checks the saved account, and the expiring picture link is renewed', async () => {
+  const t = await makeApp(); t.connect();
+  t.meta.state.noDiscovery = true; // a token that cannot list its accounts: the ID was typed by hand
+  const r = (await t.api('POST', '/api/connection/test', {})).body;
+  assert.equal(r.selected?.id, t.meta.state.igId, JSON.stringify(r.steps));
+  assert.ok(r.steps.every((s) => s.ok), JSON.stringify(r.steps));
+  const other = (await t.api('POST', '/api/connection/test', { token: t.meta.state.token })).body;
+  assert.equal(other.selected, null, 'a newly pasted token is not assumed to belong to the saved account');
+  t.meta.state.picture = 'https://scontent.cdninstagram.com/new.jpg';
+  t.app.db.exec('DELETE FROM follower_log');
+  t.app.tick();
+  await waitFor(() => (t.app.settings.get('ig_picture') === t.meta.state.picture ? true : null));
+  await t.close();
+});

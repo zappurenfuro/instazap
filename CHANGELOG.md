@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fix: Settings > Test connection could report "No Instagram account could be discovered" for a working connection, when the token cannot list its accounts and the Instagram User ID had been typed by hand. It now checks the saved account.
+- Fix: the profile picture broke after a few days, because Instagram's picture links expire. It is now renewed when Instazap starts and every few hours, and a broken one is not drawn.
+
 ## 1.2.4
 
 - Analytics is less cluttered and fits without side-scrolling on a laptop-width window. The change sits under its number and only appears when something moved (the grey equals signs are gone), only one column draws comparison bars (the one you sort by, views at first), long watch totals show in hours, a Reel says "Updated" only when it is older than the last refresh, and the Trial Reel note moved below the table.

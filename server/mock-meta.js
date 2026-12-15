@@ -30,8 +30,9 @@ export function createMockMeta({ token = 'EAAmocktokenmocktokenmocktoken', igId 
 
     if (req.method === 'GET' && a === 'me' && !b) return ok(res, { id: '999', name: 'Mock System User' });
     if (a === 'me' && b === 'accounts') return ok(res, { data: [] });
+    if (a === 'debug_token' && s.noDiscovery) return err(res, 400, { message: '(#100) Unsupported for this token', type: 'OAuthException', code: 100, fbtrace_id: 'mock' });
     if (a === 'debug_token') return ok(res, { data: { is_valid: true, type: 'SYSTEM_USER', expires_at: 0, data_access_expires_at: 0, scopes: s.scopes, granular_scopes: [{ scope: 'instagram_basic', target_ids: [s.igId] }] } });
-    if (req.method === 'GET' && a === s.igId && !b) return ok(res, { id: s.igId, username: s.username, name: 'Mock', profile_picture_url: '', followers_count: s.followers ?? 1000 });
+    if (req.method === 'GET' && a === s.igId && !b) return ok(res, { id: s.igId, username: s.username, name: 'Mock', profile_picture_url: s.picture || '', followers_count: s.followers ?? 1000 });
     if (a === s.igId && b === 'content_publishing_limit') return ok(res, { data: [{ quota_usage: s.media.length, config: { quota_total: s.quotaTotal, quota_duration: 86400 } }] });
     if (a === s.igId && b === 'media' && req.method === 'GET') return ok(res, { data: [...s.media].reverse().map(({ id, caption, timestamp, permalink, media_type = 'VIDEO', product = 'REELS', thumbnail_url }) => ({ id, caption, timestamp, permalink, media_type, media_product_type: product, thumbnail_url })) });
 

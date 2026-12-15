@@ -40,7 +40,7 @@ export default async function settings(ctx) {
     testResult.info && !testResult.info.valid ? h('div.callout.bad', {}, icon('alert'), 'Meta says this token is not valid. Generate a new one.') : null);
 
   const connectedCard = () => h('div.stack', {},
-    h('div.row', { style: { gap: '12px' } }, conn.picture ? h('img', { src: conn.picture, alt: '', width: 40, height: 40, style: { borderRadius: '50%' }, referrerpolicy: 'no-referrer' }) : h('div.thumb', { style: { borderRadius: '50%', width: '40px', height: '40px' } }),
+    h('div.row', { style: { gap: '12px' } }, conn.picture ? h('img', { src: conn.picture, alt: '', width: 40, height: 40, style: { borderRadius: '50%' }, onerror: (e) => e.target.remove(), referrerpolicy: 'no-referrer' }) : h('div.thumb', { style: { borderRadius: '50%', width: '40px', height: '40px' } }),
       h('div.grow', {}, h('div', { style: { fontSize: '16px', fontWeight: 500 } }, `@${conn.username}`), h('div.mono.muted.sm', {}, `${conn.igUserId} · Graph ${conn.version} · ${conn.host}`)), h('span.badge.pos', {}, h('span.dot.on'), 'Connected')),
     conn.tokenInfo ? h('div.sm.t2', {}, [conn.tokenInfo.type, conn.tokenInfo.expiresAt ? `expires ${new Date(conn.tokenInfo.expiresAt * 1000).toISOString().slice(0, 10)}` : 'does not expire', `checked ${tzFmt(conn.tokenInfo.checkedAt, cfg.timezone)}`].filter(Boolean).join(' · ')) : null,
     h('div.sm.muted', {}, `Token stored with ${conn.storage}. It is never sent to this page.`),

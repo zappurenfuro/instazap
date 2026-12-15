@@ -135,6 +135,7 @@ export function createApp({
     if (!meta || now() - state.followerTried < 600e3 || now() - (db.prepare('SELECT MAX(ts) t FROM follower_log').get().t || 0) < minGapMs) return;
     state.followerTried = now();
     const r = await meta.followers();
+    if (r.profile_picture_url) settings.set('ig_picture', r.profile_picture_url); // Instagram's picture links expire after a few days
     if (Number.isInteger(r.followers_count)) db.prepare('INSERT OR REPLACE INTO follower_log(ts,followers) VALUES(?,?)').run(now(), r.followers_count);
   }
   const tick = () => {
@@ -153,6 +154,7 @@ export function createApp({
       await new Promise((resolve, reject) => { adminServer.once('error', reject); adminServer.listen(adminPort, host, resolve); });
       await new Promise((resolve, reject) => { publicServer.once('error', reject); publicServer.listen(publicPort, '127.0.0.1', resolve); });
       publisher.recover();
+      snapshotFollowers({ minGapMs: 0 }).catch((e) => log('error', 'follower count failed', e)); // also renews an expired picture link
       tick();
       timer = setInterval(tick, tickMs);
       if (settings.get('autostart_tunnel')) tunnel.start().catch(() => {});
