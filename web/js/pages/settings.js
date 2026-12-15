@@ -68,8 +68,8 @@ export default async function settings(ctx) {
     } catch (e) { fail(e); }
   }
   const tunnelState = () => h('div.row', {}, h('span.dot' + (tunnel.status === 'running' ? '.on' : tunnel.status === 'error' ? '.bad' : tunnel.status === 'starting' ? '.warn' : '')),
-    h('div.grow', {}, h('div', {}, tunnel.status === 'running' ? `Running via ${tunnel.provider}` : tunnel.status === 'starting' ? 'Starting…' : tunnel.status === 'error' ? 'Error' : 'Stopped'), tunnel.url ? h('div.mono.sm.muted.trunc', {}, tunnel.url) : null, tunnel.error ? h('div.sm.neg', {}, tunnel.error) : null),
-    tunnel.status === 'running' ? h('button.btn', { onclick: async () => { tunnel = await post('/api/tunnel/stop'); draw(); } }, 'Stop') : h('button.btn', { disabled: tunnel.status === 'starting', onclick: async () => { tunnel = { ...tunnel, status: 'starting' }; draw(); tunnel = await post('/api/tunnel/start'); draw(); } }, 'Start'));
+    h('div.grow', {}, h('div', {}, tunnel.status === 'running' ? `Running via ${tunnel.provider}` : tunnel.status === 'starting' ? 'Starting…' : tunnel.status === 'error' ? 'Error' : 'Stopped'), tunnel.url ? h('div.mono.sm.muted.trunc', {}, tunnel.url) : null, tunnel.note ? h('div.sm.t2', {}, tunnel.note) : null, tunnel.error ? h('div.sm.neg', {}, tunnel.error) : null),
+    tunnel.status === 'running' || tunnel.note ? h('button.btn', { onclick: async () => { tunnel = await post('/api/tunnel/stop'); draw(); } }, 'Stop') : h('button.btn', { disabled: tunnel.status === 'starting', onclick: async () => { tunnel = { ...tunnel, status: 'starting' }; draw(); tunnel = await post('/api/tunnel/start'); draw(); } }, 'Start'));
 
   function draw() {
     if (!conn) return;
