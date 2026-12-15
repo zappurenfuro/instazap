@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Analytics is less cluttered and fits without side-scrolling on a laptop-width window. The change sits under its number and only appears when something moved (the grey equals signs are gone), only one column draws comparison bars (the one you sort by, views at first), long watch totals show in hours, a Reel says "Updated" only when it is older than the last refresh, and the Trial Reel note moved below the table.
+- Fix: a watch time or skip rate that moved too little to show no longer draws an arrow reading "0.0".
+
 ## 1.2.3
 
 - Analytics: every number now has an arrow showing how it moved since the reading before the last refresh. Green up or down arrow means better or worse (up is green, down is red; for skip rate lower is better, so a drop is green), a grey equals sign means unchanged. The change amount sits next to the arrow and hovering shows when the earlier reading was taken. It also appears in a Reel's detail. The first reading of a Reel has nothing to compare with, so it shows no arrow. One new table is added alongside the existing ones; no data changes.

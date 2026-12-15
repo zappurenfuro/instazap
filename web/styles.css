@@ -134,6 +134,8 @@ table.t tbody tr { transition: background-color .12s var(--ease); }
 table.t tbody tr:hover { background: var(--raised); }
 table.t tr.sel { background: var(--accent-soft); }
 table.t .r { text-align: right; }
+table.reels th, table.reels td { padding-left: 8px; padding-right: 8px; } table.reels td.r { white-space: nowrap; position: relative; } table.reels .delta { height: 16px; } table.reels td.r .bar { position: absolute; right: 8px; bottom: 6px; width: 56px; }
+table.reels th:first-child, table.reels td:first-child { position: sticky; left: 0; background: var(--card); padding-left: 16px; } table.reels tbody tr:hover td:first-child { background: var(--raised); } /* the Reel stays in view if a narrow window has to scroll */
 .thumb { width: 32px; height: 56px; border-radius: 4px; background: var(--raised) center/cover no-repeat; flex: none; border: 1px solid var(--line); }
 .thumb.lg { width: 48px; height: 84px; }
 
