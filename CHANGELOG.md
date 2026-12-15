@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.5
 
 - Fix: Settings > Test connection could report "No Instagram account could be discovered" for a working connection, when the token cannot list its accounts and the Instagram User ID had been typed by hand. It now checks the saved account.
 - Fix: the profile picture broke after a few days, because Instagram's picture links expire. It is now renewed when Instazap starts and every few hours, and a broken one is not drawn.
